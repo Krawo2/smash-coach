@@ -33,7 +33,10 @@ Die Desktop-Version ist dieselbe App, verpackt mit [Tauri](https://tauri.app). I
 - Links öffnen im normalen Browser, Exporte über einen Speichern-Dialog.
 - Auto-Analyse: „Fenster teilen“ statt „Tab teilen“, Capture-Karte wie im Browser.
 - Die Installer sind nicht signiert: Windows zeigt „Unbekannter Herausgeber“ (Weitere Informationen → Trotzdem ausführen), macOS einen nicht verifizierten Entwickler (Rechtsklick → Öffnen).
-- Automatische Updates sind noch nicht eingerichtet.
+- **Automatische Updates** (ab Version 0.2.0): Beim Start fragt die App das neueste GitHub-Release ab und bietet ein Update an („Jetzt aktualisieren“ → herunterladen, installieren, neu starten). Updates sind signiert und werden vor der Installation geprüft.
+  - Voraussetzung im Repository: Secret `TAURI_SIGNING_PRIVATE_KEY` (privater Schlüssel zum öffentlichen Schlüssel in `src-tauri/tauri.conf.json`). Ohne das Secret entstehen Installer, aber keine Update-Dateien.
+  - Neue Version veröffentlichen: Version in `package.json` erhöhen, dann **Actions → Desktop-App bauen → Run workflow** mit „release“.
+  - Den privaten Schlüssel nie committen; geht er verloren, können bestehende Installationen keine Updates mehr annehmen.
 
 Lokal bauen (braucht Rust und unter Linux die WebKitGTK-Pakete, siehe `.github/workflows/desktop.yml`):
 
@@ -70,7 +73,7 @@ Fehlerarten, Tipps und Drills liegen in `src/data/mistakes.ts` und lassen sich d
 
 - **Browser-Erweiterung** mit Analyse-Knopf direkt unter YouTube-Videos (schneller als Echtzeit).
 - Erkennung weiterer HUD-Elemente (Stock-Icons, "GAME!"-Bildschirm, Charaktere) und Feinabstimmung an echten Aufnahmen.
-- **Desktop**: automatische Updates (Signaturschlüssel als GitHub-Secret nötig), Signierung der Installer.
+- **Desktop**: Signierung der Installer (Windows/macOS).
 - **Handy**: PWA (Manifest + Service Worker) oder [Capacitor](https://capacitorjs.com).
 - Speicher von localStorage auf IndexedDB oder SQLite umstellen, optional Sync.
 - Eingebetteter VOD-Player mit „Zeit übernehmen“-Button beim Taggen.

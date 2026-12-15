@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, MemoryRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { IS_ARTIFACT, IS_TAURI } from './platform/env';
 import { useStore } from './lib/store';
+import { UpdateBanner } from './components/UpdateBanner';
 import { Dashboard } from './pages/Dashboard';
 import { SetsPage } from './pages/Sets';
 import { SetDetail } from './pages/SetDetail';
@@ -69,6 +70,7 @@ export default function App() {
           <SaveIndicator />
         </nav>
         <main className="content">
+          <UpdateBanner />
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/sets" element={<SetsPage />} />

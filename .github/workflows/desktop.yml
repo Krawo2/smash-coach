@@ -2,7 +2,8 @@ name: Desktop-App bauen
 
 # Jeder Push auf main baut die Desktop-App zur Kontrolle (Download unter "Actions" → Lauf → Artifacts).
 # Veröffentlichen: Tag v* pushen oder "Run workflow" mit "release" starten. Dann entsteht das
-# Release v<Version aus package.json> mit allen Installern.
+# Release v<Version aus package.json> mit allen Installern und – sofern das Secret
+# TAURI_SIGNING_PRIVATE_KEY gesetzt ist – latest.json + Signaturen für automatische Updates.
 on:
   push:
     branches: [main]
@@ -39,6 +40,10 @@ jobs:
     runs-on: ${{ matrix.platform }}
     env:
       PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
+      # Signatur für automatische Updates. Ohne das Secret wird ohne Update-Dateien gebaut.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -69,7 +74,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ env.HAS_SIGNING_KEY == 'true' && '--config src-tauri/tauri.updater.conf.json' || '' }}
+          includeUpdaterJson: true
           tagName: ${{ env.PUBLISH == 'true' && 'v__VERSION__' || '' }}
           releaseName: 'Smash Coach v__VERSION__'
           releaseBody: |

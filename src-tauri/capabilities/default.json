@@ -1,12 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Rechte des Hauptfensters: Links im Browser öffnen, Dateien über den Speichern-Dialog schreiben",
-  "windows": ["main"],
+  "description": "Rechte des Hauptfensters: Links im Browser öffnen, Dateien über den Speichern-Dialog schreiben, Updates installieren und neu starten",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "opener:default",
     "dialog:allow-save",
-    "fs:allow-write-text-file"
+    "fs:allow-write-text-file",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

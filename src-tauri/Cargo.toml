@@ -1,6 +1,6 @@
 [package]
 name = "smash-coach"
-version = "0.1.0"
+version = "0.2.0"
 description = "Smash Coach – Trainings- und Analyse-App für Super Smash Bros. Ultimate"
 authors = ["Smash Coach"]
 license = ""
@@ -24,6 +24,8 @@ tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+tauri-plugin-updater = "2.12.0"
+tauri-plugin-process = "2.3.1"
 
 # Linux: WebKitGTK erlaubt Kamera/Bildschirmaufnahme erst nach Freischaltung
 [target.'cfg(target_os = "linux")'.dependencies]
