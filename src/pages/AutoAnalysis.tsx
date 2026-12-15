@@ -46,6 +46,7 @@ import {
   type ClaudeResult,
 } from '../lib/auto/claude';
 import { ApiKeyBox } from '../components/ApiKeyBox';
+import { IS_TAURI } from '../platform/env';
 
 type Status = 'open' | 'accepted' | 'rejected';
 interface FindingState extends Finding {
@@ -481,7 +482,7 @@ export function AutoAnalysisPage() {
       <section className="card">
         <h2>1. Quelle & Match</h2>
         <div className="segmented source-switch" role="tablist" aria-label="Videoquelle">
-          {([['tab', 'YouTube / Tab teilen'], ['file', 'Videodatei'], ['camera', 'Capture-Karte']] as const).map(([id, label]) => (
+          {([['tab', IS_TAURI ? 'YouTube / Fenster teilen' : 'YouTube / Tab teilen'], ['file', 'Videodatei'], ['camera', 'Capture-Karte']] as const).map(([id, label]) => (
             <button key={id} type="button" className={source === id ? 'active' : ''} onClick={() => changeSource(id)}>
               {label}
             </button>
@@ -491,7 +492,11 @@ export function AutoAnalysisPage() {
           <div className="source-help">
             <ol className="small-text">
               <li>Öffne das Match auf YouTube (oder Twitch) in einem <b>eigenen Fenster</b> und stell 720p oder mehr ein, am besten Vollbild oder Kinomodus.</li>
-              <li>Klick auf „Tab auswählen“ und wähle den Tab mit dem Video.</li>
+              <li>
+                {IS_TAURI
+                  ? 'Klick auf „Fenster auswählen“ und wähle das Browserfenster mit dem Video.'
+                  : 'Klick auf „Tab auswählen“ und wähle den Tab mit dem Video.'}
+              </li>
               <li>Spul zum Anfang des Games, stell die HUD-Rahmen ein, trag die Startzeit ein und starte gleichzeitig Video und Analyse.</li>
             </ol>
             <p className="muted small-text">
@@ -550,7 +555,7 @@ export function AutoAnalysisPage() {
                 <button onClick={disconnect}>Verbindung trennen</button>
               ) : (
                 <button className="primary" onClick={connect}>
-                  {source === 'tab' ? 'Tab auswählen' : 'Capture-Karte verbinden'}
+                  {source === 'tab' ? (IS_TAURI ? 'Fenster auswählen' : 'Tab auswählen') : 'Capture-Karte verbinden'}
                 </button>
               )}
             </div>

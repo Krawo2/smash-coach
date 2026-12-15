@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSCameraUsageDescription</key>
+  <string>Smash Coach liest das Bild deiner Capture-Karte, um die Prozentanzeigen live auszuwerten.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Smash Coach nutzt keinen Ton. macOS fragt bei manchen Capture-Karten trotzdem nach dem Mikrofon.</string>
+</dict>
+</plist>

@@ -25,6 +25,23 @@ Die Unterschiede stecken in `src/platform/`: Speicherung, Datei-Export und Route
 - **Charakter-Icons**: Im Profil mehrere Bilder auf einmal hochladen (Zuordnung über den Dateinamen, auch interne Namen wie `chara_2_donkey_00.png`) oder pro Charakter durch Tippen aufs Icon. Bilder in `src/assets/icons/` werden beim Build für alle Besucher eingebunden. Ohne Icon erscheint ein farbiges Kürzel.
 - **Speicherstatus**: Anzeige in der Seitenleiste, ob gespeichert wird, gespeichert ist oder ein Fehler auftrat.
 
+## Desktop-App (Windows, macOS, Linux)
+
+Die Desktop-Version ist dieselbe App, verpackt mit [Tauri](https://tauri.app). Installer gibt es unter **Releases** (für jede Version) bzw. bei jedem Push auf `main` unter **Actions → Desktop-App bauen → Artifacts**.
+
+- Daten liegen lokal auf dem PC (getrennt von der Browser-Version; Umzug über Backup exportieren/importieren).
+- Links öffnen im normalen Browser, Exporte über einen Speichern-Dialog.
+- Auto-Analyse: „Fenster teilen“ statt „Tab teilen“, Capture-Karte wie im Browser.
+- Die Installer sind nicht signiert: Windows zeigt „Unbekannter Herausgeber“ (Weitere Informationen → Trotzdem ausführen), macOS einen nicht verifizierten Entwickler (Rechtsklick → Öffnen).
+- Automatische Updates sind noch nicht eingerichtet.
+
+Lokal bauen (braucht Rust und unter Linux die WebKitGTK-Pakete, siehe `.github/workflows/desktop.yml`):
+
+```bash
+npm run desktop:dev     # Entwicklungsfenster
+npm run desktop:build   # Installer nach src-tauri/target/release/bundle/
+```
+
 ## Starten
 
 ```bash
@@ -53,7 +70,7 @@ Fehlerarten, Tipps und Drills liegen in `src/data/mistakes.ts` und lassen sich d
 
 - **Browser-Erweiterung** mit Analyse-Knopf direkt unter YouTube-Videos (schneller als Echtzeit).
 - Erkennung weiterer HUD-Elemente (Stock-Icons, "GAME!"-Bildschirm, Charaktere) und Feinabstimmung an echten Aufnahmen.
-- **Desktop**: mit [Tauri](https://tauri.app) verpacken. HashRouter und relative Pfade sind schon dafür vorbereitet.
+- **Desktop**: automatische Updates (Signaturschlüssel als GitHub-Secret nötig), Signierung der Installer.
 - **Handy**: PWA (Manifest + Service Worker) oder [Capacitor](https://capacitorjs.com).
 - Speicher von localStorage auf IndexedDB oder SQLite umstellen, optional Sync.
 - Eingebetteter VOD-Player mit „Zeit übernehmen“-Button beim Taggen.

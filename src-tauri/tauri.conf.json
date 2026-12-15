@@ -1,0 +1,47 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Smash Coach",
+  "version": "../package.json",
+  "identifier": "io.github.krawo2.smashcoach",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Smash Coach",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 420,
+        "minHeight": 560,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Trainings- und Analyse-App für Super Smash Bros. Ultimate",
+    "longDescription": "Sets und Games erfassen, Fehler automatisch aus Videos erkennen, Trainingspläne, Matchup-Dokumente und Ressourcen.",
+    "category": "Game",
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

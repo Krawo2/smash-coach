@@ -1,6 +1,9 @@
 /** true im Build für die Online-Version (claude.ai-Artefakt), sonst lokale Web-App */
 export const IS_ARTIFACT = import.meta.env.VITE_TARGET === 'artifact';
 
+/** true, wenn die App in der Desktop-Version (Tauri) läuft */
+export const IS_TAURI = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
 type ClaudeUse = (name: string) => Promise<unknown>;
 
 /** Wartet kurz auf die vom Artefakt-Host bereitgestellte claude.use-Funktion */

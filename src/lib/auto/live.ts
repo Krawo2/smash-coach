@@ -9,7 +9,7 @@ export type LiveSource = 'tab' | 'camera';
 /** Geteilten Tab/Fenster anfordern. Der Browser fragt den Nutzer, was geteilt wird. */
 export async function requestTabStream(): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getDisplayMedia) {
-    throw new Error('Dieser Browser kann keine Tabs teilen. Nutze Chrome, Edge oder Firefox am PC.');
+    throw new Error('Bildschirmaufnahme wird hier nicht unterstützt. Nutze Chrome, Edge oder Firefox am PC oder die Desktop-App unter Windows.');
   }
   const options = {
     video: { frameRate: { ideal: 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },

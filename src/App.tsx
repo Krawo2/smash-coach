@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, MemoryRouter, NavLink, Route, Routes } from 'react-router-dom';
-import { IS_ARTIFACT } from './platform/env';
+import { IS_ARTIFACT, IS_TAURI } from './platform/env';
 import { useStore } from './lib/store';
 import { Dashboard } from './pages/Dashboard';
 import { SetsPage } from './pages/Sets';
@@ -38,7 +38,9 @@ function SaveIndicator() {
         ? 'Speichert …'
         : storage === 'cloud'
           ? 'In deinem Konto gespeichert'
-          : 'Nur in diesem Browser gespeichert';
+          : IS_TAURI
+            ? 'Auf diesem PC gespeichert'
+            : 'Nur in diesem Browser gespeichert';
   return (
     <div className={`save-indicator ${saveStatus}`} title={text} aria-live="polite">
       <span className="save-dot" />

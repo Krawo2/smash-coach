@@ -1,4 +1,5 @@
-import { IS_ARTIFACT, useCapability } from './env';
+import { IS_ARTIFACT, IS_TAURI, useCapability } from './env';
+import { saveFileDesktop } from './desktop';
 
 interface Downloads {
   save(req: { filename: string; data: string }): Promise<{ status: string }>;
@@ -8,6 +9,13 @@ export type SaveOutcome = 'saved' | 'declined' | 'unavailable';
 
 /** Bietet eine Textdatei zum Download an. "unavailable" → Aufrufer zeigt den Text zum Kopieren an. */
 export async function saveTextFile(filename: string, text: string, mime = 'text/plain'): Promise<SaveOutcome> {
+  if (IS_TAURI) {
+    try {
+      return (await saveFileDesktop(filename, text)) ? 'saved' : 'declined';
+    } catch {
+      return 'unavailable';
+    }
+  }
   if (!IS_ARTIFACT) {
     const blob = new Blob([text], { type: `${mime};charset=utf-8` });
     const url = URL.createObjectURL(blob);
@@ -38,5 +46,5 @@ export function readFileText(file: File): Promise<string> {
   });
 }
 
-/** Drucken ist in der Online-Version vom Host blockiert */
-export const CAN_PRINT = !IS_ARTIFACT;
+/** Drucken ist in der Online-Version vom Host blockiert; die macOS/Linux-Webviews können nicht drucken */
+export const CAN_PRINT = !IS_ARTIFACT && (!IS_TAURI || /Windows/i.test(navigator.userAgent));
