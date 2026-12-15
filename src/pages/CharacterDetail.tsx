@@ -7,7 +7,8 @@ import type { MuChart } from '../lib/types';
 import { uid } from '../lib/util';
 import { CharBadge, CharLabel } from '../components/CharBadge';
 import { CharacterSelect } from '../components/CharacterSelect';
-import { downloadText, readFileText } from '../lib/download';
+import { readFileText } from '../platform/files';
+import { useDialog } from '../components/Dialogs';
 
 type Tab = 'resources' | 'chart' | 'docs';
 
@@ -115,6 +116,7 @@ function ChartTab({ ch }: { ch: Character }) {
   const [newAuthor, setNewAuthor] = useState('');
   const [newSource, setNewSource] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const dialog = useDialog();
 
   const addChart = (chart: MuChart) => {
     update((s) => ({ ...s, muCharts: [...s.muCharts, chart] }));
@@ -140,8 +142,8 @@ function ChartTab({ ch }: { ch: Character }) {
       }),
     }));
 
-  const remove = (id: string) => {
-    if (!confirm('MU-Chart löschen?')) return;
+  const remove = async (id: string) => {
+    if (!(await dialog.confirm('MU-Chart löschen?', { okLabel: 'Löschen', danger: true }))) return;
     update((s) => ({ ...s, muCharts: s.muCharts.filter((c) => c.id !== id) }));
   };
 
@@ -149,9 +151,9 @@ function ChartTab({ ch }: { ch: Character }) {
     try {
       const chart = parseChartImport(JSON.parse(await readFileText(file)), ch.id);
       addChart(chart);
-      alert(`Importiert: ${Object.keys(chart.ratings).length} Wertungen von „${chart.author}“.`);
+      void dialog.notify(`Importiert: ${Object.keys(chart.ratings).length} Wertungen von „${chart.author}“.`);
     } catch (err) {
-      alert(`Import fehlgeschlagen: ${(err as Error).message}`);
+      void dialog.notify(`Import fehlgeschlagen: ${(err as Error).message}`);
     }
   };
 
@@ -176,7 +178,7 @@ function ChartTab({ ch }: { ch: Character }) {
           <input placeholder="Quelle (URL, optional)" value={newSource} onChange={(e) => setNewSource(e.target.value)} />
           <button type="submit">Neues Chart</button>
           <button type="button" onClick={() => fileRef.current?.click()}>JSON importieren</button>
-          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} />
         </form>
         <details className="small muted">
           <summary>Import-Format</summary>
@@ -207,7 +209,7 @@ function ChartTab({ ch }: { ch: Character }) {
                   <th key={c.id}>
                     {c.sourceUrl ? <a href={c.sourceUrl} target="_blank" rel="noreferrer">{c.author} ↗</a> : c.author}
                     <div className="btn-row">
-                      <button className="link small" onClick={() => downloadText(`mu-chart-${ch.id}-${c.author}.json`, JSON.stringify(exportChart(c), null, 2), 'application/json')}>Export</button>
+                      <button className="link small" onClick={() => dialog.exportText(`mu-chart-${ch.id}-${c.author}.json`, JSON.stringify(exportChart(c), null, 2), 'application/json')}>Export</button>
                       <button className="link small" onClick={() => remove(c.id)}>✕</button>
                     </div>
                   </th>

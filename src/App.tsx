@@ -1,4 +1,7 @@
-import { HashRouter, NavLink, Route, Routes } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { HashRouter, MemoryRouter, NavLink, Route, Routes } from 'react-router-dom';
+import { IS_ARTIFACT } from './platform/env';
+import { useStore } from './lib/store';
 import { Dashboard } from './pages/Dashboard';
 import { SetsPage } from './pages/Sets';
 import { SetDetail } from './pages/SetDetail';
@@ -18,9 +21,32 @@ const NAV = [
   { to: '/profil', label: 'Profil', icon: '☰' },
 ];
 
+/** Online-Version: Der Host erlaubt keine #/pfad-Adressen, daher Navigation im Speicher */
+function Router({ children }: { children: ReactNode }) {
+  return IS_ARTIFACT ? <MemoryRouter>{children}</MemoryRouter> : <HashRouter>{children}</HashRouter>;
+}
+
+function SaveIndicator() {
+  const { storage, saveStatus, saveMessage } = useStore();
+  const text =
+    saveStatus === 'error'
+      ? saveMessage || 'Fehler beim Speichern'
+      : saveStatus === 'saving'
+        ? 'Speichert …'
+        : storage === 'cloud'
+          ? 'In deinem Konto gespeichert'
+          : 'Nur in diesem Browser gespeichert';
+  return (
+    <div className={`save-indicator ${saveStatus}`} title={text} aria-live="polite">
+      <span className="save-dot" />
+      <span className="save-text">{text}</span>
+    </div>
+  );
+}
+
 export default function App() {
   return (
-    <HashRouter>
+    <Router>
       <div className="layout">
         <nav className="sidebar">
           <div className="logo">
@@ -32,6 +58,7 @@ export default function App() {
               <span className="nav-label">{n.label}</span>
             </NavLink>
           ))}
+          <SaveIndicator />
         </nav>
         <main className="content">
           <Routes>
@@ -48,6 +75,6 @@ export default function App() {
           </Routes>
         </main>
       </div>
-    </HashRouter>
+    </Router>
   );
 }

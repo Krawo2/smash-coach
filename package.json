@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -p . && vite build", "typecheck": "tsc -p .",
+    "build": "tsc -p . && vite build",
+    "typecheck": "tsc -p .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:artifact": "tsc -p . && vite build --mode artifact --outDir dist-artifact"
   },
   "dependencies": {
     "react": "^19.3.1",

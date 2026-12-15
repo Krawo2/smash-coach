@@ -2,11 +2,13 @@ import { useRef } from 'react';
 import { emptyState, useStore } from '../lib/store';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { CharLabel } from '../components/CharBadge';
-import { downloadText, readFileText } from '../lib/download';
+import { readFileText } from '../platform/files';
+import { useDialog } from '../components/Dialogs';
 import { today } from '../lib/util';
 
 export function ProfilePage() {
-  const { state, update, replace } = useStore();
+  const { state, update, replace, storage } = useStore();
+  const dialog = useDialog();
   const { profile } = state;
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -15,10 +17,10 @@ export function ProfilePage() {
   const importBackup = async (file: File) => {
     try {
       const data = JSON.parse(await readFileText(file));
-      if (!confirm('Alle aktuellen Daten durch das Backup ersetzen?')) return;
+      if (!(await dialog.confirm('Alle aktuellen Daten durch das Backup ersetzen?', { okLabel: 'Ersetzen', danger: true }))) return;
       replace(data);
     } catch (e) {
-      alert(`Backup konnte nicht gelesen werden: ${(e as Error).message}`);
+      void dialog.notify(`Backup konnte nicht gelesen werden: ${(e as Error).message}`);
     }
   };
 
@@ -58,18 +60,23 @@ export function ProfilePage() {
       <section className="card">
         <h2>Daten</h2>
         <p className="muted small">
-          Alle Daten liegen nur lokal in diesem Browser. Mach regelmäßig ein Backup, besonders bevor du den Browser-Speicher leerst.
+          {storage === 'cloud'
+            ? 'Deine Daten liegen privat in deinem Claude-Konto: nur du siehst sie, auch auf anderen Geräten. Ein Backup schadet trotzdem nicht.'
+            : 'Alle Daten liegen nur lokal in diesem Browser. Mach regelmäßig ein Backup, besonders bevor du den Browser-Speicher leerst.'}
           {' '}Aktuell: {state.sets.length} Sets, {state.muDocs.length} MU-Dokumente, {state.muCharts.length} MU-Charts, {state.plans.length} Pläne.
         </p>
         <div className="btn-row">
-          <button className="primary" onClick={() => downloadText(`smash-coach-backup-${today()}.json`, JSON.stringify(state, null, 2), 'application/json')}>
+          <button className="primary" onClick={() => dialog.exportText(`smash-coach-backup-${today()}.json`, JSON.stringify(state, null, 2), 'application/json')}>
             Backup exportieren
           </button>
           <button onClick={() => fileRef.current?.click()}>Backup importieren</button>
-          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => e.target.files?.[0] && importBackup(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importBackup(f); }} />
           <button
             className="danger"
-            onClick={() => confirm('Wirklich ALLE Daten löschen? Das kann nicht rückgängig gemacht werden.') && replace(emptyState())}
+            onClick={async () =>
+              (await dialog.confirm('Wirklich ALLE Daten löschen? Das kann nicht rückgängig gemacht werden.', { okLabel: 'Alles löschen', danger: true })) &&
+              replace(emptyState())
+            }
           >
             Alles zurücksetzen
           </button>

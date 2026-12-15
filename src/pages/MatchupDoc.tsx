@@ -8,7 +8,8 @@ import type { MatchupDoc } from '../lib/types';
 import { analyze } from '../lib/analysis';
 import { pct, uid } from '../lib/util';
 import { CharBadge } from '../components/CharBadge';
-import { downloadText } from '../lib/download';
+import { useDialog } from '../components/Dialogs';
+import { CAN_PRINT } from '../platform/files';
 
 export function MatchupDocPage() {
   const { myId, oppId } = useParams();
@@ -16,6 +17,7 @@ export function MatchupDocPage() {
   const opp = getCharacter(oppId);
   const { state, update } = useStore();
   const [newItem, setNewItem] = useState('');
+  const dialog = useDialog();
 
   const existing = state.muDocs.find((d) => d.myCharId === myId && d.oppCharId === oppId);
   const stats = useMemo(() => analyze(state.sets, { myCharId: myId, oppCharId: oppId }), [state.sets, myId, oppId]);
@@ -39,8 +41,8 @@ export function MatchupDocPage() {
       return { ...s, muDocs: exists ? s.muDocs.map((d) => (d.id === doc.id ? next : d)) : [...s.muDocs, next] };
     });
 
-  const remove = () => {
-    if (!confirm('MU-Dokument löschen?')) return;
+  const remove = async () => {
+    if (!(await dialog.confirm('MU-Dokument löschen?', { okLabel: 'Löschen', danger: true }))) return;
     update((s) => ({ ...s, muDocs: s.muDocs.filter((d) => d.id !== doc.id) }));
   };
 
@@ -61,8 +63,8 @@ export function MatchupDocPage() {
           </div>
         </div>
         <div className="btn-row">
-          <button onClick={() => downloadText(`MU ${me.name} vs ${opp.name}.md`, muDocToMarkdown(doc), 'text/markdown')}>Als Markdown</button>
-          <button onClick={() => window.print()}>Drucken</button>
+          <button onClick={() => dialog.exportText(`MU ${me.name} vs ${opp.name}.md`, muDocToMarkdown(doc), 'text/markdown')}>Als Markdown</button>
+          {CAN_PRINT && <button onClick={() => window.print()}>Drucken</button>}
           {existing && <button className="danger" onClick={remove}>Löschen</button>}
         </div>
       </header>

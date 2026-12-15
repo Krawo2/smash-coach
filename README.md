@@ -1,6 +1,15 @@
 # Smash Coach
 
-Trainings- und Analyse-App für **Super Smash Bros. Ultimate**: Web-App (React + TypeScript + Vite), Daten lokal im Browser.
+Trainings- und Analyse-App für **Super Smash Bros. Ultimate**: Web-App (React + TypeScript + Vite).
+
+Die App gibt es in zwei Varianten aus demselben Code:
+
+| Variante | Build | Speicherung |
+|---|---|---|
+| Lokal | `npm run build` → `dist/` | localStorage im Browser |
+| Online (claude.ai-Artefakt) | `npm run build:artifact` → `dist-artifact/` | privat im Claude-Konto (`db`-Fähigkeit), geräteübergreifend |
+
+Die Unterschiede stecken in `src/platform/`: Speicherung, Datei-Export und Router (die Online-Variante nutzt einen MemoryRouter, weil der Host keine `#/pfad`-Adressen erlaubt). Dialoge sind in beiden Varianten eigene Komponenten (`src/components/Dialogs.tsx`), da Browser-Dialoge in Artefakten blockiert sind.
 
 ## Features
 
@@ -11,6 +20,7 @@ Trainings- und Analyse-App für **Super Smash Bros. Ultimate**: Web-App (React +
 - **MU-Charts**: Eigene Charts oder Charts von Pros (mit Quelle) erfassen, mehrere Charts vergleichen und mitteln, JSON-Import/-Export.
 - **MU-Dokumente & MU-Pläne**: Vorlage mit Gameplan, gefährlichen Moves, Punishes, Combos, Ledge, Edgeguard, Stages und Spielernotizen. Dazu Checkliste (MU-Plan), eigene Bilanz und häufigste Fehler im Matchup. Export als Markdown.
 - **Backup**: Alle Daten als JSON exportieren und importieren.
+- **Speicherstatus**: Anzeige in der Seitenleiste, ob gespeichert wird, gespeichert ist oder ein Fehler auftrat.
 
 ## Starten
 
@@ -18,7 +28,8 @@ Trainings- und Analyse-App für **Super Smash Bros. Ultimate**: Web-App (React +
 npm install
 npm run dev        # Entwicklungsserver
 npm test           # Unit-Tests
-npm run build      # Produktions-Build nach dist/
+npm run build      # Produktions-Build nach dist/ (lokale Variante)
+npm run build:artifact  # Build der Online-Variante nach dist-artifact/
 ```
 
 ## Struktur
@@ -26,7 +37,8 @@ npm run build      # Produktions-Build nach dist/
 ```
 src/
   data/        Roster, Fehler-Katalog + Drills, Ressourcen, MU-Vorlage
-  lib/         Typen, Speicher (localStorage), Analyse, Plan-Generator, Hilfsfunktionen
+  lib/         Typen, Store, Analyse, Plan-Generator, Hilfsfunktionen
+  platform/    Lokal vs. online: Speicherung, Datei-Export, Erkennung der Umgebung
   pages/       Übersicht, Sets, Set-Detail (Tagger), Analyse, Training, Charaktere, MU-Dokument, Profil
   components/  Charakter-Auswahl, Charakter-Badge
 ```

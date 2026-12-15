@@ -8,6 +8,7 @@ import { STAGES } from '../data/characters';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { CharLabel } from '../components/CharBadge';
 import { newGame, setScore } from './Sets';
+import { useDialog } from '../components/Dialogs';
 
 export function SetDetail() {
   const { setId } = useParams();
@@ -15,6 +16,7 @@ export function SetDetail() {
   const navigate = useNavigate();
   const set = state.sets.find((s) => s.id === setId);
   const [activeGameId, setActiveGameId] = useState<string | null>(null);
+  const dialog = useDialog();
 
   if (!set) {
     return (
@@ -39,14 +41,14 @@ export function SetDetail() {
     setActiveGameId(g.id);
   };
 
-  const deleteGame = (id: string) => {
-    if (!confirm('Dieses Game samt Fehler-Tags löschen?')) return;
+  const deleteGame = async (id: string) => {
+    if (!(await dialog.confirm('Dieses Game samt Fehler-Tags löschen?', { okLabel: 'Löschen', danger: true }))) return;
     updateSet((s) => ({ ...s, games: s.games.filter((g) => g.id !== id) }));
     setActiveGameId(null);
   };
 
-  const deleteSet = () => {
-    if (!confirm('Ganzes Set löschen?')) return;
+  const deleteSet = async () => {
+    if (!(await dialog.confirm('Ganzes Set mit allen Games löschen?', { okLabel: 'Löschen', danger: true }))) return;
     update((st) => ({ ...st, sets: st.sets.filter((s) => s.id !== set.id) }));
     navigate('/sets');
   };

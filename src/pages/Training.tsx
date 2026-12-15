@@ -6,7 +6,8 @@ import { generatePlan, weakMatchups } from '../lib/plan';
 import type { TrainingPlan } from '../lib/types';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { CharLabel } from '../components/CharBadge';
-import { downloadText } from '../lib/download';
+import { useDialog } from '../components/Dialogs';
+import { CAN_PRINT } from '../platform/files';
 
 export function TrainingPage() {
   const { state, update } = useStore();
@@ -18,6 +19,7 @@ export function TrainingPage() {
   const [weeks, setWeeks] = useState(2);
   const [focusCount, setFocusCount] = useState(3);
   const [extraMu, setExtraMu] = useState<string | null>(null);
+  const dialog = useDialog();
 
   const a = useMemo(() => analyze(state.sets, { myCharId, lastSets: lastSets || null }), [state.sets, myCharId, lastSets]);
   const preview = focusMistakes(a, focusCount);
@@ -47,8 +49,8 @@ export function TrainingPage() {
       ),
     }));
 
-  const deletePlan = (id: string) => {
-    if (!confirm('Plan löschen?')) return;
+  const deletePlan = async (id: string) => {
+    if (!(await dialog.confirm('Trainingsplan löschen?', { okLabel: 'Löschen', danger: true }))) return;
     update((s) => ({
       ...s,
       plans: s.plans.filter((p) => p.id !== id),
@@ -141,6 +143,7 @@ function PlanView({
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const dialog = useDialog();
   const all = plan.sessions.flatMap((s) => s.items);
   const done = all.filter((i) => i.done).length;
   const weeks = [...new Set(plan.sessions.map((s) => s.week))];
@@ -155,8 +158,8 @@ function PlanView({
           </ul>
         </div>
         <div className="btn-row">
-          <button onClick={() => downloadText(`${plan.title}.md`, planToMarkdown(plan), 'text/markdown')}>Als Markdown</button>
-          <button onClick={() => window.print()}>Drucken</button>
+          <button onClick={() => dialog.exportText(`${plan.title}.md`, planToMarkdown(plan), 'text/markdown')}>Als Markdown</button>
+          {CAN_PRINT && <button onClick={() => window.print()}>Drucken</button>}
           <button className="danger" onClick={onDelete}>Löschen</button>
         </div>
       </header>
