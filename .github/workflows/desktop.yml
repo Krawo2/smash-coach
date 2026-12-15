@@ -1,13 +1,19 @@
 name: Desktop-App bauen
 
 # Jeder Push auf main baut die Desktop-App zur Kontrolle (Download unter "Actions" → Lauf → Artifacts).
-# Ein Tag wie v0.1.0 baut sie und veröffentlicht die Installer als GitHub-Release.
+# Veröffentlichen: Tag v* pushen oder "Run workflow" mit "release" starten. Dann entsteht das
+# Release v<Version aus package.json> mit allen Installern.
 on:
   push:
     branches: [main]
     tags: ['v*']
     paths-ignore: ['README.md', 'src/assets/icons/README.md']
   workflow_dispatch:
+    inputs:
+      release:
+        description: 'Als GitHub-Release veröffentlichen (Version aus package.json)'
+        type: boolean
+        default: false
 
 concurrency:
   group: desktop-${{ github.ref }}
@@ -31,6 +37,8 @@ jobs:
             name: linux
             args: ''
     runs-on: ${{ matrix.platform }}
+    env:
+      PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.release == true }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,8 +70,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: 'Smash Coach ${{ github.ref_name }}'
+          tagName: ${{ env.PUBLISH == 'true' && 'v__VERSION__' || '' }}
+          releaseName: 'Smash Coach v__VERSION__'
           releaseBody: |
             Installer für Windows (.msi / -setup.exe), macOS (.dmg) und Linux (.AppImage / .deb).
             Die App ist nicht signiert: Windows zeigt beim ersten Start „Unbekannter Herausgeber“ (Weitere Informationen → Trotzdem ausführen), macOS meldet einen nicht verifizierten Entwickler (Rechtsklick → Öffnen).
@@ -71,7 +79,7 @@ jobs:
           prerelease: false
 
       - name: Installer als Artefakt hochladen
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: env.PUBLISH != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: smash-coach-${{ matrix.name }}
