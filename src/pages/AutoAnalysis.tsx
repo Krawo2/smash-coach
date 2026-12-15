@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../lib/store';
 import type { GameEvent, GameSet } from '../lib/types';
-import { formatTime, parseTime, today, uid } from '../lib/util';
+import { formatTime, parseTime, today, uid, vodAt } from '../lib/util';
 import { charName, getCharacter, STAGES } from '../data/characters';
 import { getMistake, MISTAKES } from '../data/mistakes';
 import { CharacterSelect } from '../components/CharacterSelect';
@@ -21,7 +21,22 @@ import {
   type HudCalibration,
   type Region,
 } from '../lib/auto/video';
-import { terminateOcr } from '../lib/auto/ocr';
+import { getOcrWorker, terminateOcr } from '../lib/auto/ocr';
+import {
+  createTicker,
+  FrameStore,
+  changedPixels,
+  listCameras,
+  requestCameraStream,
+  requestTabStream,
+  startClock,
+  STATIC_MAX_CHANGED,
+  stopStream,
+  thumbnail,
+  tickClock,
+  videoToJpeg,
+  type ClockState,
+} from '../lib/auto/live';
 import {
   CLAUDE_MODEL,
   describeError,
@@ -42,6 +57,29 @@ interface FindingState extends Finding {
 
 const FRAMES_PER_MOMENT = 4;
 
+type Source = 'file' | 'tab' | 'camera';
+
+interface LiveRun {
+  clock: ClockState;
+  last: number;
+  prevThumb: Uint8Array | null;
+  busy: boolean;
+  ticks: number;
+  samples: Sample[];
+  stopTicker: () => void;
+  canvases: { p1: HTMLCanvasElement; p2: HTMLCanvasElement };
+  thumbCanvas: HTMLCanvasElement;
+}
+
+interface LiveInfo {
+  t: number;
+  paused: boolean;
+  p1: number | null;
+  p2: number | null;
+  frames: number;
+  samples: number;
+}
+
 export function AutoAnalysisPage() {
   const { state, update } = useStore();
   const navigate = useNavigate();
@@ -50,6 +88,20 @@ export function AutoAnalysisPage() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
   const [duration, setDuration] = useState(0);
+  const [source, setSource] = useState<Source>('tab');
+  const [running, setRunning] = useState(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytStart, setYtStart] = useState('');
+  const [speed, setSpeed] = useState(1);
+  const [detectPause, setDetectPause] = useState(true);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [cameraId, setCameraId] = useState('');
+  const [live, setLive] = useState<LiveInfo | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const liveRef = useRef<LiveRun | null>(null);
+  const frameStore = useRef(new FrameStore());
+  const [resultTouched, setResultTouched] = useState(false);
 
   const [mySide, setMySide] = useState<'p1' | 'p2'>('p1');
   const [myCharId, setMyCharId] = useState<string | null>(state.profile.mainId);
@@ -77,7 +129,22 @@ export function AutoAnalysisPage() {
   useEffect(() => saveCalibration(cal), [cal]);
   useEffect(() => () => {
     abortRef.current?.abort();
+    liveRef.current?.stopTicker();
     void terminateOcr();
+  }, []);
+  // Stream an das Video hängen, beim Verlassen beenden
+  useEffect(() => {
+    const v = videoRef.current;
+    if (v && stream) {
+      v.srcObject = stream;
+      void v.play().catch(() => undefined);
+    }
+    return () => stopStream(stream);
+  }, [stream]);
+  useEffect(() => {
+    const onVis = () => setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
@@ -92,10 +159,17 @@ export function AutoAnalysisPage() {
       myWeight: getCharacter(myCharId ?? '')?.weight ?? null,
       oppWeight: getCharacter(oppCharId ?? '')?.weight ?? null,
     });
-    setFindings(fs.map((f) => ({ ...f, status: 'open' })));
+    // bisherige Entscheidungen (übernommen/verworfen, KI-Ergebnis, geänderter Fehler) behalten
+    setFindings((prev) => {
+      const old = new Map(prev.map((f) => [f.id, f]));
+      return fs.map((f) => {
+        const o = old.get(f.id);
+        return o ? { ...f, status: o.status, mistakeId: o.mistakeId, ai: o.ai, aiError: o.aiError, aiBusy: o.aiBusy } : { ...f, status: 'open' };
+      });
+    });
     const s = summarize(tl, mySide);
     // Ergebnis-Vermutung: wer weniger Stocks verloren hat
-    setResult(s.oppDeaths >= stocks || s.myDeaths < s.oppDeaths ? true : s.myDeaths >= stocks || s.myDeaths > s.oppDeaths ? false : null);
+    if (!resultTouched) setResult(s.oppDeaths >= stocks || s.myDeaths < s.oppDeaths ? true : s.myDeaths >= stocks || s.myDeaths > s.oppDeaths ? false : null);
   };
 
   // Neu bewerten, wenn Seite/Charaktere nach der Analyse geändert werden
@@ -103,6 +177,128 @@ export function AutoAnalysisPage() {
     if (timeline) runDetection(timeline);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeline, mySide, myCharId, oppCharId]);
+
+  const resetResults = () => {
+    setSamples(null);
+    setFindings([]);
+    setTest(null);
+    setLive(null);
+    setResultTouched(false);
+    frameStore.current.clear();
+  };
+
+  const changeSource = (s: Source) => {
+    if (liveRef.current) stopLive();
+    setStream(null);
+    setVideoUrl(null);
+    setSource(s);
+    resetResults();
+    if (s === 'camera') void listCameras().then(setCameras);
+  };
+
+  const connect = async () => {
+    try {
+      const st = source === 'tab' ? await requestTabStream() : await requestCameraStream(cameraId || undefined);
+      st.getVideoTracks()[0]?.addEventListener('ended', () => {
+        stopLive();
+        setStream(null);
+      });
+      resetResults();
+      setStream(st);
+      if (source === 'camera') setCameras(await listCameras()); // Namen erst nach Erlaubnis sichtbar
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotAllowedError') return; // Nutzer hat abgebrochen
+      await dialog.notify(`Verbindung fehlgeschlagen: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+
+  const disconnect = () => {
+    stopLive();
+    setStream(null);
+  };
+
+  const startLive = async () => {
+    const v = videoRef.current;
+    if (!v || !stream || liveRef.current) return;
+    setBusy('Texterkennung wird geladen …');
+    try {
+      await getOcrWorker();
+    } catch (e) {
+      setBusy(null);
+      await dialog.notify(`Texterkennung konnte nicht geladen werden: ${e instanceof Error ? e.message : e}`);
+      return;
+    }
+    setBusy(null);
+    resetResults();
+    setSamples([]);
+    const isTab = source === 'tab';
+    const run: LiveRun = {
+      clock: startClock(isTab ? parseTime(ytStart) ?? 0 : 0),
+      last: performance.now(),
+      prevThumb: null,
+      busy: false,
+      ticks: 0,
+      samples: [],
+      stopTicker: () => undefined,
+      canvases: { p1: document.createElement('canvas'), p2: document.createElement('canvas') },
+      thumbCanvas: document.createElement('canvas'),
+    };
+    const calNow = cal;
+    const playSpeed = isTab ? speed : 1;
+    const pauseOn = isTab && detectPause;
+    const storeEvery = Math.max(1, Math.round(fps)); // ~1 Bild pro Sekunde für die KI aufheben
+    const onTick = async () => {
+      if (run.busy || !v.videoWidth) return;
+      run.busy = true;
+      try {
+        const now = performance.now();
+        const dt = (now - run.last) / 1000;
+        run.last = now;
+        const thumb = thumbnail(v, run.thumbCanvas);
+        const isStatic = changedPixels(run.prevThumb, thumb) <= STATIC_MAX_CHANGED;
+        run.prevThumb = thumb;
+        run.clock = tickClock(run.clock, dt, playSpeed, isStatic, pauseOn);
+        run.ticks++;
+        let p1: number | null = null;
+        let p2: number | null = null;
+        if (!run.clock.paused) {
+          const t = +run.clock.videoTime.toFixed(2);
+          const r = await readFrame(v, calNow, run.canvases);
+          p1 = r.p1.value;
+          p2 = r.p2.value;
+          run.samples.push({ t, p1, p2 });
+          if (run.ticks % storeEvery === 0) {
+            frameStore.current.add(t, videoToJpeg(v));
+          }
+        }
+        if (run.ticks % Math.max(1, Math.round(fps * 2)) === 0) setSamples([...run.samples]);
+        setLive({
+          t: run.clock.videoTime,
+          paused: run.clock.paused,
+          p1,
+          p2,
+          frames: frameStore.current.size,
+          samples: run.samples.length,
+        });
+      } finally {
+        run.busy = false;
+      }
+    };
+    run.stopTicker = createTicker(1000 / fps, () => void onTick());
+    liveRef.current = run;
+    setRunning(true);
+    setShowHud(false);
+  };
+
+  function stopLive() {
+    const run = liveRef.current;
+    if (!run) return;
+    run.stopTicker();
+    liveRef.current = null;
+    setRunning(false);
+    setSamples([...run.samples]);
+    setLive((l) => (l ? { ...l, paused: true } : l));
+  }
 
   const loadFile = (file: File | undefined) => {
     if (!file) return;
@@ -154,7 +350,12 @@ export function AutoAnalysisPage() {
     }
   };
 
+  const canJump = source === 'file' || (source === 'tab' && !!ytUrl.trim());
   const jump = (t: number) => {
+    if (source !== 'file') {
+      if (ytUrl.trim()) window.open(vodAt(ytUrl.trim(), Math.max(0, t - 2)), '_blank', 'noopener');
+      return;
+    }
     const v = videoRef.current;
     if (!v) return;
     v.currentTime = t;
@@ -180,9 +381,17 @@ export function AutoAnalysisPage() {
     if (!v || !apiKey) return;
     setFinding(f.id, { aiBusy: true, aiError: undefined });
     try {
-      const times = frameTimes(f.t, f.tEnd, FRAMES_PER_MOMENT, v.duration);
-      const frames: string[] = [];
-      for (const t of times) frames.push(await captureJpeg(v, t));
+      let times: number[];
+      let frames: string[] = [];
+      if (source === 'file') {
+        times = frameTimes(f.t, f.tEnd, FRAMES_PER_MOMENT, v.duration);
+        for (const t of times) frames.push(await captureJpeg(v, t));
+      } else {
+        const got = frameStore.current.jpegsAt(frameTimes(f.t, f.tEnd, FRAMES_PER_MOMENT, Infinity));
+        times = got.times;
+        frames = got.data;
+        if (!frames.length) throw new Error('Für diesen Moment wurden keine Bilder gespeichert.');
+      }
       const res = await reviewMoment(apiKey, {
         myChar: myCharId ? charName(myCharId) : 'unbekannt',
         oppChar: oppCharId ? charName(oppCharId) : 'unbekannt',
@@ -228,7 +437,13 @@ export function AutoAnalysisPage() {
       game.myStocksLeft = Math.max(0, stocks - summary.myDeaths);
       game.oppStocksLeft = Math.max(0, stocks - summary.oppDeaths);
     }
-    game.notes = `Automatisch analysiert aus „${fileName}“.`;
+    game.notes =
+      source === 'file'
+        ? `Automatisch analysiert aus „${fileName}“.`
+        : source === 'tab'
+          ? 'Automatisch analysiert (geteilter Tab).'
+          : 'Automatisch analysiert (Capture-Karte, live).';
+    if (source === 'tab') game.vodUrl = ytUrl.trim();
     game.events = accepted.map<GameEvent>((f) => ({
       id: uid(),
       mistakeId: f.mistakeId,
@@ -257,19 +472,89 @@ export function AutoAnalysisPage() {
         <div>
           <h1>Auto-Analyse</h1>
           <p className="muted">
-            Video laden, HUD einstellen, analysieren: Die App liest die Prozentanzeigen aus und markiert verdächtige Momente.
-            Optional prüft Claude die Momente anhand von Standbildern.
+            Videodatei, YouTube-Tab oder Capture-Karte: Die App liest die Prozentanzeigen aus und markiert verdächtige
+            Momente. Optional prüft Claude die Momente anhand von Standbildern.
           </p>
         </div>
       </header>
 
       <section className="card">
-        <h2>1. Video & Match</h2>
+        <h2>1. Quelle & Match</h2>
+        <div className="segmented source-switch" role="tablist" aria-label="Videoquelle">
+          {([['tab', 'YouTube / Tab teilen'], ['file', 'Videodatei'], ['camera', 'Capture-Karte']] as const).map(([id, label]) => (
+            <button key={id} type="button" className={source === id ? 'active' : ''} onClick={() => changeSource(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {source === 'tab' && (
+          <div className="source-help">
+            <ol className="small-text">
+              <li>Öffne das Match auf YouTube (oder Twitch) in einem <b>eigenen Fenster</b> und stell 720p oder mehr ein, am besten Vollbild oder Kinomodus.</li>
+              <li>Klick auf „Tab auswählen“ und wähle den Tab mit dem Video.</li>
+              <li>Spul zum Anfang des Games, stell die HUD-Rahmen ein, trag die Startzeit ein und starte gleichzeitig Video und Analyse.</li>
+            </ol>
+            <p className="muted small-text">
+              Die Analyse läuft so schnell wie das Video. Lass die App sichtbar (z. B. Fenster nebeneinander), sonst bremst der
+              Browser sie aus. Pausierst du das Video, merkt die App das am Standbild und hält die Uhr an.
+            </p>
+          </div>
+        )}
         <div className="form-grid">
-          <label className="span-2">
-            Videodatei (Aufnahme der Switch oder Capture-Karte, ein Game oder ein Set)
-            <input type="file" accept="video/*" onChange={(e) => loadFile(e.target.files?.[0])} />
-          </label>
+          {source === 'file' && (
+            <label className="span-2">
+              Videodatei (eigene Aufnahme oder in YouTube Studio heruntergeladenes eigenes Video)
+              <input type="file" accept="video/*" onChange={(e) => loadFile(e.target.files?.[0])} />
+            </label>
+          )}
+          {source === 'tab' && (
+            <>
+              <label className="span-2">
+                YouTube-Link (für Sprünge zu den Momenten und den VOD-Link im Set)
+                <input value={ytUrl} onChange={(e) => setYtUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+              </label>
+              <label>
+                Startzeit im Video beim Start der Analyse (mm:ss)
+                <input value={ytStart} onChange={(e) => setYtStart(e.target.value)} placeholder="0:00" />
+              </label>
+              <label>
+                Wiedergabe-Geschwindigkeit
+                <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
+                  {[1, 1.25, 1.5, 2].map((x) => (
+                    <option key={x} value={x}>{x}×</option>
+                  ))}
+                </select>
+              </label>
+              <label className="check span-2">
+                <input type="checkbox" checked={detectPause} onChange={(e) => setDetectPause(e.target.checked)} />
+                Pausen am Standbild erkennen
+              </label>
+            </>
+          )}
+          {source === 'camera' && (
+            <label className="span-2">
+              Capture-Karte
+              <select value={cameraId} onChange={(e) => setCameraId(e.target.value)}>
+                <option value="">Standard / beim Verbinden wählen</option>
+                {cameras.map((c, i) => (
+                  <option key={c.deviceId || i} value={c.deviceId}>
+                    {c.label || `Videoquelle ${i + 1}`}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {source !== 'file' && (
+            <div className="span-2 btn-row">
+              {stream ? (
+                <button onClick={disconnect}>Verbindung trennen</button>
+              ) : (
+                <button className="primary" onClick={connect}>
+                  {source === 'tab' ? 'Tab auswählen' : 'Capture-Karte verbinden'}
+                </button>
+              )}
+            </div>
+          )}
           <label>
             Ich spiele als
             <div className="segmented">
@@ -312,7 +597,7 @@ export function AutoAnalysisPage() {
         </div>
       </section>
 
-      {videoUrl && (
+      {(videoUrl || stream) && (
         <section className="card">
           <h2>2. HUD einstellen</h2>
           <p className="muted small-text">
@@ -320,15 +605,19 @@ export function AutoAnalysisPage() {
             (ohne Nachkommastelle und ohne Charakterbild). Unten rechts am Rahmen änderst du die Größe.
           </p>
           <div className="video-wrap">
-            <video
-              ref={videoRef}
-              src={videoUrl}
-              controls
-              playsInline
-              preload="auto"
-              onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-            />
-            {showHud && !progress && (
+            {videoUrl ? (
+              <video
+                ref={videoRef}
+                src={videoUrl}
+                controls
+                playsInline
+                preload="auto"
+                onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+              />
+            ) : (
+              <video ref={videoRef} autoPlay muted playsInline />
+            )}
+            {showHud && !progress && !running && (
               <div className="hud-layer">
                 <HudBox label="P1" region={cal.p1} onChange={(r) => setCal((c) => ({ ...c, p1: r }))} />
                 <HudBox label="P2" region={cal.p2} onChange={(r) => setCal((c) => ({ ...c, p2: r }))} />
@@ -354,6 +643,50 @@ export function AutoAnalysisPage() {
                 Das Schwarz-Weiß-Bild zeigt, was die Texterkennung sieht. Die Ziffern sollten klar und vollständig sein.
               </p>
             </div>
+          )}
+        </section>
+      )}
+
+      {stream && (
+        <section className="card">
+          <h2>3. Live analysieren</h2>
+          {running ? (
+            <>
+              <div className="live-status">
+                <span className={`live-dot ${live?.paused ? 'paused' : ''}`} />
+                <b>{live?.paused ? 'Pausiert (Standbild)' : 'Läuft'}</b>
+                <span>Video-Zeit {formatTime(live?.t ?? 0)}</span>
+                <span>P1 {live?.p1 ?? '–'}% · P2 {live?.p2 ?? '–'}%</span>
+                <span className="muted">{live?.samples ?? 0} Messungen · {live?.frames ?? 0} Bilder für die KI</span>
+              </div>
+              {hidden && (
+                <p className="callout card small-text">
+                  Dieser Tab ist im Hintergrund. Der Browser kann die Analyse dann verlangsamen; besser beide Fenster nebeneinander.
+                </p>
+              )}
+              <button className="primary" onClick={stopLive}>Analyse beenden</button>
+            </>
+          ) : (
+            <>
+              <div className="form-grid four">
+                <label>
+                  Messungen pro Sekunde
+                  <select value={fps} onChange={(e) => setFps(Number(e.target.value))}>
+                    <option value={1}>1</option>
+                    <option value={2}>2 (empfohlen)</option>
+                    <option value={4}>4</option>
+                  </select>
+                </label>
+              </div>
+              <button className="primary" onClick={startLive} disabled={!!busy}>
+                {samples ? 'Neue Live-Analyse starten' : 'Live-Analyse starten'}
+              </button>
+              <p className="muted small-text">
+                {source === 'tab'
+                  ? 'Starte das Video im selben Moment. Die Momente erscheinen schon während des Games unten in der Liste.'
+                  : 'Läuft in Echtzeit mit, während du spielst. Die Momente erscheinen schon während des Games unten in der Liste.'}
+              </p>
+            </>
           )}
         </section>
       )}
@@ -404,7 +737,7 @@ export function AutoAnalysisPage() {
       {timeline && summary && (
         <section className="card">
           <h2>Ergebnis</h2>
-          {timeline.readability < 0.5 && (
+          {samples && samples.length >= 10 && timeline.readability < 0.5 && (
             <p className="callout card">
               Nur {Math.round(timeline.readability * 100)}% der Bilder waren lesbar. Prüfe die HUD-Rahmen mit „Aktuelles Bild
               testen“, sonst sind die Ergebnisse unzuverlässig.
@@ -440,6 +773,7 @@ export function AutoAnalysisPage() {
                 key={f.id}
                 f={f}
                 canAsk={!!apiKey}
+                canJump={canJump}
                 onJump={() => jump(f.t)}
                 onStatus={(s) => setFinding(f.id, { status: s })}
                 onMistake={(m) => setFinding(f.id, { mistakeId: m })}
@@ -459,7 +793,10 @@ export function AutoAnalysisPage() {
               Ergebnis
               <div className="segmented">
                 {([['Sieg', true], ['Niederlage', false], ['Offen', null]] as const).map(([label, val]) => (
-                  <button key={label} type="button" className={result === val ? 'active' : ''} onClick={() => setResult(val)}>
+                  <button key={label} type="button" className={result === val ? 'active' : ''} onClick={() => {
+                    setResult(val);
+                    setResultTouched(true);
+                  }}>
                     {label}
                   </button>
                 ))}
@@ -494,6 +831,7 @@ function Stat({ label, value, sub }: { label: string; value: string | number; su
 function FindingRow({
   f,
   canAsk,
+  canJump,
   onJump,
   onStatus,
   onMistake,
@@ -501,6 +839,7 @@ function FindingRow({
 }: {
   f: FindingState;
   canAsk: boolean;
+  canJump: boolean;
   onJump: () => void;
   onStatus: (s: Status) => void;
   onMistake: (id: string) => void;
@@ -511,9 +850,13 @@ function FindingRow({
   return (
     <li className={`finding ${f.status}`}>
       <div className="event-row">
-        <button className="link event-time" onClick={onJump} title="Im Video anspringen">
-          {formatTime(f.t)}
-        </button>
+        {canJump ? (
+          <button className="link event-time" onClick={onJump} title="Im Video anspringen">
+            {formatTime(f.t)}
+          </button>
+        ) : (
+          <span className="event-time muted">{formatTime(f.t)}</span>
+        )}
         <span className="event-label grow">{f.title}</span>
         <span className="pill" title="Wie sicher die automatische Erkennung ist">{Math.round(f.confidence * 100)}%</span>
         <span className="sev">{'●'.repeat(f.severity)}</span>

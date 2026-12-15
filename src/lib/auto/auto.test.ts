@@ -136,3 +136,58 @@ describe('Hilfen', () => {
     expect(c).toBeLessThan(0.2);
   });
 });
+
+import { changedPixels, nearestFrame, startClock, tickClock, STATIC_TICKS_FOR_PAUSE } from './live';
+
+describe('Live-Uhr', () => {
+  it('läuft mit der Wiedergabe-Geschwindigkeit', () => {
+    let c = startClock(30);
+    for (let i = 0; i < 4; i++) c = tickClock(c, 0.5, 2, false);
+    expect(c.videoTime).toBe(34);
+    expect(c.paused).toBe(false);
+  });
+
+  it('hält bei Standbild an und nimmt die Standbild-Zeit zurück', () => {
+    let c = startClock(0);
+    c = tickClock(c, 1, 1, false); // 1
+    for (let i = 0; i < STATIC_TICKS_FOR_PAUSE + 2; i++) c = tickClock(c, 1, 1, true);
+    expect(c.paused).toBe(true);
+    expect(c.videoTime).toBe(1);
+    c = tickClock(c, 1, 1, false); // weiter
+    expect(c.paused).toBe(false);
+    expect(c.videoTime).toBe(2);
+  });
+
+  it('kurzes Standbild zählt nicht als Pause', () => {
+    let c = startClock(0);
+    c = tickClock(c, 1, 1, true);
+    c = tickClock(c, 1, 1, false);
+    expect(c.videoTime).toBe(2);
+  });
+
+  it('ohne Pausen-Erkennung läuft die Uhr immer', () => {
+    let c = startClock(0);
+    for (let i = 0; i < 5; i++) c = tickClock(c, 1, 1, true, false);
+    expect(c.videoTime).toBe(5);
+  });
+
+  it('changedPixels und nearestFrame', () => {
+    expect(changedPixels(null, new Uint8Array([1, 2]))).toBe(2);
+    expect(changedPixels(new Uint8Array([10, 20, 30]), new Uint8Array([12, 40, 30]))).toBe(1);
+    const frames = [{ t: 1 }, { t: 2 }, { t: 5 }];
+    expect(nearestFrame(frames, 4.2, 3)?.t).toBe(5);
+    expect(nearestFrame(frames, 20, 3)).toBeNull();
+  });
+});
+
+describe('stabile Finding-IDs', () => {
+  it('IDs bleiben gleich, wenn später weitere Momente dazukommen', () => {
+    const early = buildTimeline(samples([[0, 0], [10, 20], [14, 0], [20, 5]], [[0, 0], [5, 10]], 25));
+    const later = buildTimeline(samples([[0, 0], [10, 20], [14, 0], [20, 5], [30, 50], [40, 0]], [[0, 0], [5, 10]], 45));
+    const o = { mySide: 'p1' as const, myWeight: 'mittel' as const, oppWeight: 'mittel' as const };
+    const a = detectFindings(early, o).map((f) => f.id);
+    const b = detectFindings(later, o).map((f) => f.id);
+    expect(a.length).toBeGreaterThan(0);
+    for (const id of a.filter((x) => !x.startsWith('passive'))) expect(b).toContain(id);
+  });
+});

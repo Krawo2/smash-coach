@@ -89,7 +89,9 @@ export interface OcrResult {
 
 export async function recognizePercent(canvas: HTMLCanvasElement, minConfidence = 40): Promise<OcrResult> {
   const worker = await getOcrWorker();
-  const { data } = await worker.recognize(canvas);
+  // Als Data-URL übergeben: tesseract.js wandelt Canvas sonst per toBlob um, und das
+  // verzögert Chrome, solange das Fenster verdeckt ist (Live-Analyse neben YouTube).
+  const { data } = await worker.recognize(canvas.toDataURL('image/png'));
   const text = data.text.trim();
   const value = data.confidence >= minConfidence ? parsePercentText(text) : null;
   return { value, text, confidence: data.confidence };

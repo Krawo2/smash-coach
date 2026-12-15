@@ -87,8 +87,12 @@ export function detectFindings(tl: Timeline, opts: DetectOptions): Finding[] {
   const myW = opts.myWeight ?? 'mittel';
   const oppW = opts.oppWeight ?? 'mittel';
   const out: Finding[] = [];
-  let n = 0;
-  const add = (f: Omit<Finding, 'id'>) => out.push({ ...f, id: `f${++n}` });
+  // stabile ID (Art + Sekunde), damit Live-Neuberechnungen Nutzerentscheidungen behalten
+  const add = (f: Omit<Finding, 'id'>) => {
+    let id = `${f.kind}@${Math.round(f.t)}`;
+    while (out.some((o) => o.id === id)) id += '+';
+    out.push({ ...f, id });
+  };
 
   // 1) Eigene Stockverluste: früh oder sehr früh
   for (const d of me.deaths) {
