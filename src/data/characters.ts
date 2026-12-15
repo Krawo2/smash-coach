@@ -120,6 +120,67 @@ export function getCharacter(id: string | undefined | null): Character | undefin
   return id ? byId.get(id) : undefined;
 }
 
+const normName = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]/g, '');
+
+const byName = new Map<string, string>();
+for (const ch of CHARACTERS) {
+  byName.set(normName(ch.id), ch.id);
+  byName.set(normName(ch.name), ch.id);
+  byName.set(normName(ch.wiki), ch.id);
+  for (const slug of ch.ufd) byName.set(normName(slug), ch.id);
+}
+// Häufige Kurzformen
+for (const [alias, id] of [
+  ['dk', 'donkey_kong'], ['falcon', 'captain_falcon'], ['puff', 'jigglypuff'], ['jiggs', 'jigglypuff'],
+  ['doc', 'dr_mario'], ['gnw', 'mr_game_and_watch'], ['gameandwatch', 'mr_game_and_watch'], ['mk', 'meta_knight'],
+  ['zss', 'zero_suit_samus'], ['pt', 'pokemon_trainer'], ['ddd', 'king_dedede'], ['dedede', 'king_dedede'],
+  ['rosalina', 'rosalina_and_luma'], ['rosa', 'rosalina_and_luma'], ['wft', 'wii_fit_trainer'], ['mac', 'little_mac'],
+  ['pacman', 'pac_man'], ['bowserjr', 'bowser_jr'], ['krool', 'king_k_rool'], ['kingkrool', 'king_k_rool'],
+  ['plant', 'piranha_plant'], ['banjo', 'banjo_and_kazooie'], ['minmin', 'min_min'], ['aegis', 'pyra_mythra'],
+  ['pyramythra', 'pyra_mythra'], ['rob', 'rob'], ['icies', 'ice_climbers'], ['ics', 'ice_climbers'],
+  ['mythra', 'pyra_mythra'], ['pyra', 'pyra_mythra'], ['squirtle', 'pokemon_trainer'], ['ivysaur', 'pokemon_trainer'],
+  ['charizard', 'pokemon_trainer'], ['duckhunt', 'duck_hunt'], ['dhd', 'duck_hunt'], ['ylink', 'young_link'],
+  ['tink', 'toon_link'], ['drmario', 'dr_mario'], ['incin', 'incineroar'], ['sephi', 'sephiroth'],
+  // Interne Spielnamen (Dateinamen vieler Icon-Pakete, z. B. chara_2_donkey_00.png)
+  ['donkey', 'donkey_kong'], ['samusd', 'dark_samus'], ['captain', 'captain_falcon'], ['purin', 'jigglypuff'],
+  ['koopa', 'bowser'], ['iceclimber', 'ice_climbers'], ['popo', 'ice_climbers'], ['nana', 'ice_climbers'],
+  ['mariod', 'dr_mario'], ['younglink', 'young_link'], ['ganon', 'ganondorf'], ['gamewatch', 'mr_game_and_watch'],
+  ['metaknight', 'meta_knight'], ['pitb', 'dark_pit'], ['szerosuit', 'zero_suit_samus'], ['ptrainer', 'pokemon_trainer'],
+  ['pzenigame', 'pokemon_trainer'], ['pfushigisou', 'pokemon_trainer'], ['plizardon', 'pokemon_trainer'],
+  ['diddy', 'diddy_kong'], ['pikmin', 'olimar'], ['robot', 'rob'], ['toonlink', 'toon_link'], ['murabito', 'villager'],
+  ['rockman', 'mega_man'], ['wiifit', 'wii_fit_trainer'], ['rosetta', 'rosalina_and_luma'], ['littlemac', 'little_mac'],
+  ['gekkouga', 'greninja'], ['miifighter', 'mii_brawler'], ['miiswordsman', 'mii_swordfighter'], ['miigunner', 'mii_gunner'],
+  ['reflet', 'robin'], ['koopajr', 'bowser_jr'], ['kamui', 'corrin'], ['shizue', 'isabelle'], ['gaogaen', 'incineroar'],
+  ['packun', 'piranha_plant'], ['jack', 'joker'], ['brave', 'hero'], ['buddy', 'banjo_and_kazooie'], ['dolly', 'terry'],
+  ['master', 'byleth'], ['tantan', 'min_min'], ['pickel', 'steve'], ['edge', 'sephiroth'], ['eflame', 'pyra_mythra'],
+  ['elight', 'pyra_mythra'], ['demon', 'kazuya'], ['trail', 'sora'],
+] as const) byName.set(alias, id);
+
+/**
+ * Findet einen Charakter anhand von Name, ID oder Dateiname
+ * ("Donkey Kong", "donkey_kong", "Mr. Game & Watch.png", "chara_2_mario_00.png" → mario).
+ */
+export function findCharacterId(input: string): string | null {
+  const base = input.replace(/\.[a-z0-9]+$/i, '');
+  const direct = byName.get(normName(base));
+  if (direct) return direct;
+  // Dateinamen mit Präfixen/Nummern: einzelne Teile probieren, längste Übereinstimmung zuerst
+  const parts = base.split(/[\s_\-.]+/).filter(Boolean);
+  for (let len = parts.length; len >= 1; len--) {
+    for (let i = 0; i + len <= parts.length; i++) {
+      const hit = byName.get(normName(parts.slice(i, i + len).join('')));
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
 export function charName(id: string | undefined | null): string {
   return getCharacter(id)?.name ?? '–';
 }

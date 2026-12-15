@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CHARACTERS, getCharacter, type Character } from '../data/characters';
+import { CHARACTERS, findCharacterId, getCharacter, type Character } from '../data/characters';
 import { characterResources, GENERAL_RESOURCES, MECHANIC_GUIDES, type ResourceLink } from '../data/resources';
 import { useStore } from '../lib/store';
 import type { MuChart } from '../lib/types';
@@ -9,6 +9,7 @@ import { CharBadge, CharLabel } from '../components/CharBadge';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { readFileText } from '../platform/files';
 import { useDialog } from '../components/Dialogs';
+import { imageFileToIcon } from '../lib/icons';
 
 type Tab = 'resources' | 'chart' | 'docs';
 
@@ -22,7 +23,7 @@ export function CharacterDetail() {
     <div>
       <header className="page-head">
         <div className="title-with-badge">
-          <CharBadge id={ch.id} size={48} />
+          <IconEditor ch={ch} />
           <div>
             <Link to="/charaktere" className="muted">← Charaktere</Link>
             <h1>{ch.name}</h1>
@@ -53,6 +54,53 @@ function LinkList({ links }: { links: ResourceLink[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Großes Icon mit Hochladen / Zurücksetzen eines eigenen Icons */
+function IconEditor({ ch }: { ch: Character }) {
+  const { state, update } = useStore();
+  const dialog = useDialog();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const hasCustom = Boolean(state.customIcons[ch.id]);
+
+  const upload = async (file: File) => {
+    try {
+      const icon = await imageFileToIcon(file);
+      update((s) => ({ ...s, customIcons: { ...s.customIcons, [ch.id]: icon } }));
+    } catch (e) {
+      void dialog.notify((e as Error).message);
+    }
+  };
+
+  const reset = () =>
+    update((s) => {
+      const customIcons = { ...s.customIcons };
+      delete customIcons[ch.id];
+      return { ...s, customIcons };
+    });
+
+  return (
+    <div className="icon-editor">
+      <button className="icon-button" title="Eigenes Icon hochladen" onClick={() => fileRef.current?.click()}>
+        <CharBadge id={ch.id} size={56} />
+        <span className="icon-edit-hint">✎</span>
+      </button>
+      {hasCustom && (
+        <button className="link small" onClick={reset}>Icon zurücksetzen</button>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void upload(f);
+        }}
+      />
+    </div>
   );
 }
 
@@ -262,16 +310,10 @@ export function parseChartImport(raw: unknown, charId: string): MuChart {
   if (!raw || typeof raw !== 'object') throw new Error('Kein JSON-Objekt');
   const r = raw as { author?: unknown; sourceUrl?: unknown; ratings?: unknown };
   if (!r.ratings || typeof r.ratings !== 'object') throw new Error('Feld „ratings“ fehlt');
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const lookup = new Map<string, string>();
-  for (const c of CHARACTERS) {
-    lookup.set(norm(c.id), c.id);
-    lookup.set(norm(c.name), c.id);
-  }
   const ratings: Record<string, number> = {};
   const unknown: string[] = [];
   for (const [k, v] of Object.entries(r.ratings as Record<string, unknown>)) {
-    const id = lookup.get(norm(k));
+    const id = findCharacterId(k);
     const n = Number(v);
     if (!id) unknown.push(k);
     else if (!Number.isNaN(n)) ratings[id] = Math.max(-3, Math.min(3, Math.round(n)));

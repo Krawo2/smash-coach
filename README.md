@@ -20,6 +20,7 @@ Die Unterschiede stecken in `src/platform/`: Speicherung, Datei-Export und Route
 - **MU-Charts**: Eigene Charts oder Charts von Pros (mit Quelle) erfassen, mehrere Charts vergleichen und mitteln, JSON-Import/-Export.
 - **MU-Dokumente & MU-Pläne**: Vorlage mit Gameplan, gefährlichen Moves, Punishes, Combos, Ledge, Edgeguard, Stages und Spielernotizen. Dazu Checkliste (MU-Plan), eigene Bilanz und häufigste Fehler im Matchup. Export als Markdown.
 - **Backup**: Alle Daten als JSON exportieren und importieren.
+- **Charakter-Icons**: Im Profil mehrere Bilder auf einmal hochladen (Zuordnung über den Dateinamen, auch interne Namen wie `chara_2_donkey_00.png`) oder pro Charakter durch Tippen aufs Icon. Bilder in `src/assets/icons/` werden beim Build für alle Besucher eingebunden. Ohne Icon erscheint ein farbiges Kürzel.
 - **Speicherstatus**: Anzeige in der Seitenleiste, ob gespeichert wird, gespeichert ist oder ein Fehler auftrat.
 
 ## Starten
@@ -55,4 +56,4 @@ Fehlerarten, Tipps und Drills liegen in `src/data/mistakes.ts` und lassen sich d
 ## Hinweise
 
 - Die Links zu ultimateframedata.com folgen dem Schema `ultimateframedata.com/<charakter>` und sind noch nicht einzeln geprüft.
-- Es werden keine offiziellen Nintendo-Grafiken verwendet; Charaktere werden durch farbige Kürzel dargestellt.
+- Das Repository enthält keine offiziellen Nintendo-Grafiken. Wer Icons in `src/assets/icons/` ablegt, ist für deren Nutzungsrechte selbst verantwortlich.

@@ -11,6 +11,7 @@ export const emptyState = (): AppState => ({
   customResources: [],
   plans: [],
   activePlanId: null,
+  customIcons: {},
 });
 
 /** Übernimmt fehlende Felder aus dem Default, damit ältere Backups weiter laden */
@@ -30,6 +31,7 @@ export function normalizeState(raw: unknown): AppState {
     customResources: arr(r.customResources),
     plans: arr(r.plans),
     activePlanId: r.activePlanId ?? null,
+    customIcons: r.customIcons && typeof r.customIcons === 'object' ? r.customIcons : {},
   };
 }
 

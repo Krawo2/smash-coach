@@ -5,12 +5,16 @@ import { CharLabel } from '../components/CharBadge';
 import { readFileText } from '../platform/files';
 import { useDialog } from '../components/Dialogs';
 import { today } from '../lib/util';
+import { importIconFiles } from '../lib/icons';
+import { BUNDLED_ICONS } from '../lib/icons';
+import { CHARACTERS } from '../data/characters';
 
 export function ProfilePage() {
   const { state, update, replace, storage } = useStore();
   const dialog = useDialog();
   const { profile } = state;
   const fileRef = useRef<HTMLInputElement>(null);
+  const iconRef = useRef<HTMLInputElement>(null);
 
   const setProfile = (patch: Partial<typeof profile>) => update((s) => ({ ...s, profile: { ...s.profile, ...patch } }));
 
@@ -23,6 +27,20 @@ export function ProfilePage() {
       void dialog.notify(`Backup konnte nicht gelesen werden: ${(e as Error).message}`);
     }
   };
+
+  const importIcons = async (files: File[]) => {
+    const r = await importIconFiles(files);
+    const count = Object.keys(r.icons).length;
+    if (count) update((s) => ({ ...s, customIcons: { ...s.customIcons, ...r.icons } }));
+    const lines = [`${count} Icon${count === 1 ? '' : 's'} übernommen.`];
+    if (r.unmatched.length) lines.push(`Nicht zugeordnet (Dateiname unbekannt): ${r.unmatched.slice(0, 8).join(', ')}${r.unmatched.length > 8 ? ' …' : ''}`);
+    if (r.failed.length) lines.push(`Nicht lesbar: ${r.failed.join(', ')}`);
+    void dialog.notify(lines.join('\n'));
+  };
+
+  const customCount = Object.keys(state.customIcons).length;
+  const bundledCount = Object.keys(BUNDLED_ICONS).length;
+  const missing = CHARACTERS.filter((c) => !state.customIcons[c.id] && !BUNDLED_ICONS[c.id]).length;
 
   return (
     <div>
@@ -54,6 +72,45 @@ export function ProfilePage() {
               onChange={(v) => v && !profile.secondaryIds.includes(v) && setProfile({ secondaryIds: [...profile.secondaryIds, v] })}
             />
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <h2>Charakter-Icons</h2>
+        <p className="muted small">
+          Wähle mehrere Bilddateien auf einmal. Sie werden über den Dateinamen zugeordnet
+          (z. B. <code>Mario.png</code>, <code>donkey_kong.png</code>, <code>chara_2_mario_00.png</code>) und auf 128 px verkleinert.
+          Hochgeladene Icons sind nur in diesem Browser sichtbar und kommen mit ins Backup.
+          Einzelne Icons änderst du auf der Seite des Charakters durch Tippen auf das Icon.
+        </p>
+        <p className="small">
+          {customCount} eigene · {bundledCount} mitgeliefert · {missing} ohne Icon
+        </p>
+        <div className="btn-row">
+          <button className="primary" onClick={() => iconRef.current?.click()}>Icons hochladen</button>
+          {customCount > 0 && (
+            <button
+              className="danger"
+              onClick={async () =>
+                (await dialog.confirm('Alle eigenen Icons entfernen?', { okLabel: 'Entfernen', danger: true })) &&
+                update((s) => ({ ...s, customIcons: {} }))
+              }
+            >
+              Eigene Icons entfernen
+            </button>
+          )}
+          <input
+            ref={iconRef}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = '';
+              if (files.length) void importIcons(files);
+            }}
+          />
         </div>
       </section>
 

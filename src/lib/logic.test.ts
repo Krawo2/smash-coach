@@ -3,7 +3,7 @@ import { analyze, focusMistakes } from './analysis';
 import { generatePlan } from './plan';
 import { formatTime, parseTime, vodAt } from './util';
 import { parseChartImport } from '../pages/CharacterDetail';
-import { CHARACTERS } from '../data/characters';
+import { CHARACTERS, findCharacterId } from '../data/characters';
 import { DRILLS, MISTAKES } from '../data/mistakes';
 import type { Game, GameEvent, GameSet } from './types';
 
@@ -122,6 +122,31 @@ describe('util', () => {
     expect(vodAt('https://www.youtube.com/watch?v=abc', 90)).toBe('https://www.youtube.com/watch?v=abc&t=90s');
     expect(vodAt('https://youtu.be/abc', 5)).toBe('https://youtu.be/abc?t=5s');
     expect(vodAt('https://www.twitch.tv/videos/1', 3661)).toContain('t=1h1m1s');
+  });
+});
+
+describe('findCharacterId', () => {
+  it('ordnet Namen, IDs, Kurzformen und Dateinamen zu', () => {
+    expect(findCharacterId('Mario.png')).toBe('mario');
+    expect(findCharacterId('Donkey Kong.webp')).toBe('donkey_kong');
+    expect(findCharacterId('Mr. Game & Watch.png')).toBe('mr_game_and_watch');
+    expect(findCharacterId('chara_2_mario_00.png')).toBe('mario');
+    expect(findCharacterId('toon_link_01.png')).toBe('toon_link');
+    expect(findCharacterId('Dark Pit.png')).toBe('dark_pit');
+    expect(findCharacterId('Zero Suit Samus.png')).toBe('zero_suit_samus');
+    expect(findCharacterId('Pokémon Trainer.png')).toBe('pokemon_trainer');
+    expect(findCharacterId('zss.png')).toBe('zero_suit_samus');
+    expect(findCharacterId('Pyra_Mythra.png')).toBe('pyra_mythra');
+    expect(findCharacterId('R.O.B..png')).toBe('rob');
+    expect(findCharacterId('chara_2_donkey_00.png')).toBe('donkey_kong');
+    expect(findCharacterId('chara_2_purin_00.png')).toBe('jigglypuff');
+    expect(findCharacterId('chara_2_samusd_00.png')).toBe('dark_samus');
+    expect(findCharacterId('chara_2_pitb_00.png')).toBe('dark_pit');
+    expect(findCharacterId('chara_2_eflame_first_00.png')).toBe('pyra_mythra');
+    expect(findCharacterId('hintergrund.png')).toBeNull();
+  });
+  it('erkennt jeden Kämpfer an seinem Namen', () => {
+    for (const c of CHARACTERS) expect(findCharacterId(c.name + '.png'), c.name).toBe(c.id);
   });
 });
 

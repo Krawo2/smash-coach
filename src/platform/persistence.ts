@@ -179,7 +179,14 @@ async function cloudPersistence(): Promise<Persistence | null> {
         LISTS.forEach((k, i) => {
           result[k] = (lists[i] as { docs: Snap[] }).docs.filter((d) => d.exists).map((d) => plain(d.data()!));
         });
-        const empty = !settings.exists && LISTS.every((k) => (result[k] as unknown[]).length === 0);
+        const icons = await settingsRef.collection('icons').get();
+        result.customIcons = Object.fromEntries(
+          icons.docs.filter((d) => d.exists).map((d) => {
+            const v = d.data() as { charId: string; url: string };
+            return [v.charId, v.url];
+          }),
+        );
+        const empty = !settings.exists && LISTS.every((k) => (result[k] as unknown[]).length === 0) && icons.docs.length === 0;
         return empty ? null : result;
       };
       return Promise.race([read(), timeout]);
@@ -205,6 +212,15 @@ async function cloudPersistence(): Promise<Persistence | null> {
           before.delete(item.id);
         }
         for (const id of before.keys()) writer.schedule(listPath(key, id), null);
+      }
+      if (prev.customIcons !== next.customIcons) {
+        const iconPath = (charId: string) => `${base}/icons/${safeId(charId)}`;
+        for (const [charId, url] of Object.entries(next.customIcons)) {
+          if (prev.customIcons[charId] !== url) writer.schedule(iconPath(charId), { charId, url });
+        }
+        for (const charId of Object.keys(prev.customIcons)) {
+          if (!(charId in next.customIcons)) writer.schedule(iconPath(charId), null);
+        }
       }
     },
     flush: () => writer.flush(),

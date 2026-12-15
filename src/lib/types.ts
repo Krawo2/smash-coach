@@ -105,4 +105,6 @@ export interface AppState {
   customResources: CustomResource[];
   plans: TrainingPlan[];
   activePlanId: string | null;
+  /** Vom Nutzer hochgeladene Charakter-Icons (Data-URLs, verkleinert) */
+  customIcons: Record<string, string>;
 }
