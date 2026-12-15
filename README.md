@@ -13,6 +13,8 @@ Die Unterschiede stecken in `src/platform/`: Speicherung, Datei-Export und Route
 
 ## Features
 
+- **Auto-Analyse (neu)**: Videodatei laden (Switch-Aufnahme oder Capture-Karte), Rahmen über die beiden Prozentanzeigen ziehen, analysieren. Die App liest die Prozente lokal im Browser per Texterkennung (tesseract.js), erkennt Stockverluste und markiert verdächtige Momente: früher oder sehr früher Stockverlust (abhängig vom Gewicht), große kassierte Combos, verpasste Kills (Gegner lebt weit über Kill-Prozent), lange Phasen ohne Treffer, wenig Schaden pro Opening, zwei Stocks kurz hintereinander. Jeder Moment springt per Klick ins Video und kann übernommen, verworfen oder einem anderen Fehler zugeordnet werden. Übernommene Momente werden als Set gespeichert und fließen in Auswertung und Trainingsplan ein.
+- **KI-Prüfung mit Claude (optional)**: Mit eigenem Anthropic-API-Schlüssel schickt die App pro Moment 4 Standbilder plus Prozentverlauf an Claude (`claude-opus-5-5`, strukturierte Antwort). Claude bestätigt oder verwirft den Moment, wählt den passenden Fehler und gibt einen Tipp. Kostenschätzung vor dem Senden (ca. 0,03–0,06 US-$ pro Moment). Der Schlüssel liegt nur im Browser (localStorage), ist nicht Teil von Backups und geht nur an api.anthropic.com. Lehnt Claude eine Anfrage ab, beantwortet sie automatisch ein Fallback-Modell (`fallbacks: "default"`).
 - **Set- & Game-Analyse**: Sets und Games erfassen (Charaktere, Stage, Ergebnis, Stocks, VOD-Link). Beim VOD-Schauen Fehler mit Zeitstempel taggen: 30 Fehlerarten in 8 Bereichen (Neutral, Punish, Disadvantage, Ledge, Edgeguard, Recovery, Shield, Mental), Schwere und „hat Stock gekostet“. Zeitstempel springen direkt an die Stelle im YouTube- oder Twitch-VOD.
 - **Auswertung**: Winrate pro Matchup und Stage, Fehler nach Bereich gewichtet, Top-Schwächen mit Verbesserungstipps, Trend (ältere vs. neuere Games), automatisch formulierte Erkenntnisse.
 - **Trainingspläne**: Werden aus der Analyse erzeugt. Einheiten mit Warmup, Drills zur Top-Schwäche, Matchup-Studium der Problem-Matchups, wöchentlichem VOD-Review und Anwendungsblock, angepasst an Zeitbudget, Einheiten/Woche und Wochen. Abhaken, Fortschritt, Export als Markdown, Drucken.
@@ -39,6 +41,7 @@ npm run build:artifact  # Build der Online-Variante nach dist-artifact/
 src/
   data/        Roster, Fehler-Katalog + Drills, Ressourcen, MU-Vorlage
   lib/         Typen, Store, Analyse, Plan-Generator, Hilfsfunktionen
+  lib/auto/    Auto-Analyse: Zeitleiste, Heuristiken, OCR, Video-Sampling, Claude-Anbindung
   platform/    Lokal vs. online: Speicherung, Datei-Export, Erkennung der Umgebung
   pages/       Übersicht, Sets, Set-Detail (Tagger), Analyse, Training, Charaktere, MU-Dokument, Profil
   components/  Charakter-Auswahl, Charakter-Badge
@@ -48,6 +51,8 @@ Fehlerarten, Tipps und Drills liegen in `src/data/mistakes.ts` und lassen sich d
 
 ## Roadmap
 
+- **Live-Analyse** über die Capture-Karte (getUserMedia), Prozent-Zeitleiste in Echtzeit.
+- Erkennung weiterer HUD-Elemente (Stock-Icons, "GAME!"-Bildschirm, Charaktere) und Feinabstimmung an echten Aufnahmen.
 - **Desktop**: mit [Tauri](https://tauri.app) verpacken. HashRouter und relative Pfade sind schon dafür vorbereitet.
 - **Handy**: PWA (Manifest + Service Worker) oder [Capacitor](https://capacitorjs.com).
 - Speicher von localStorage auf IndexedDB oder SQLite umstellen, optional Sync.
@@ -55,5 +60,7 @@ Fehlerarten, Tipps und Drills liegen in `src/data/mistakes.ts` und lassen sich d
 
 ## Hinweise
 
+- Die Auto-Analyse ist bisher nur mit einem künstlich erzeugten Testvideo geprüft. Auf echten Aufnahmen hängt die Trefferquote stark von Auflösung, Kompression und genauer Rahmen-Einstellung ab.
+- Die OCR-Dateien (Worker, WASM, Sprachdaten) kopiert `npm run dev`/`npm run build` automatisch aus `node_modules` nach `public/ocr` (nicht im Repository).
 - Die Links zu ultimateframedata.com folgen dem Schema `ultimateframedata.com/<charakter>` und sind noch nicht einzeln geprüft.
 - Das Repository enthält keine offiziellen Nintendo-Grafiken. Wer Icons in `src/assets/icons/` ablegt, ist für deren Nutzungsrechte selbst verantwortlich.

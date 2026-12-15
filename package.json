@@ -4,17 +4,23 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "ocr-assets": "node scripts/copy-ocr-assets.mjs",
+    "predev": "npm run ocr-assets",
     "dev": "vite",
+    "prebuild": "npm run ocr-assets",
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p .",
     "preview": "vite preview",
     "test": "vitest run",
-    "build:artifact": "tsc -p . && vite build --mode artifact --outDir dist-artifact"
+    "build:artifact": "npm run ocr-assets && tsc -p . && vite build --mode artifact --outDir dist-artifact"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

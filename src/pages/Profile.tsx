@@ -1,4 +1,6 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
+import { ApiKeyBox } from '../components/ApiKeyBox';
+import { loadApiKey } from '../lib/auto/apiKey';
 import { emptyState, useStore } from '../lib/store';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { CharLabel } from '../components/CharBadge';
@@ -15,6 +17,7 @@ export function ProfilePage() {
   const { profile } = state;
   const fileRef = useRef<HTMLInputElement>(null);
   const iconRef = useRef<HTMLInputElement>(null);
+  const [apiKey, setApiKey] = useState(loadApiKey);
 
   const setProfile = (patch: Partial<typeof profile>) => update((s) => ({ ...s, profile: { ...s.profile, ...patch } }));
 
@@ -112,6 +115,11 @@ export function ProfilePage() {
             }}
           />
         </div>
+      </section>
+
+      <section className="card">
+        <h2>KI-Prüfung (Claude)</h2>
+        <ApiKeyBox value={apiKey} onChange={setApiKey} />
       </section>
 
       <section className="card">

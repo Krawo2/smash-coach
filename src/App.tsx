@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { HashRouter, MemoryRouter, NavLink, Route, Routes } from 'react-router-dom';
 import { IS_ARTIFACT } from './platform/env';
 import { useStore } from './lib/store';
@@ -11,10 +11,13 @@ import { CharactersPage } from './pages/Characters';
 import { CharacterDetail } from './pages/CharacterDetail';
 import { MatchupDocPage } from './pages/MatchupDoc';
 import { ProfilePage } from './pages/Profile';
+// Auto-Analyse (OCR + Claude-SDK) erst bei Bedarf laden
+const AutoAnalysisPage = lazy(() => import('./pages/AutoAnalysis').then((m) => ({ default: m.AutoAnalysisPage })));
 
-const NAV = [
+const NAV: { to: string; label: string; short?: string; icon: string }[] = [
   { to: '/', label: 'Übersicht', icon: '◆' },
   { to: '/sets', label: 'Sets', icon: '▶' },
+  { to: '/auto', label: 'Auto-Analyse', short: 'Auto', icon: '◎' },
   { to: '/analyse', label: 'Analyse', icon: '▲' },
   { to: '/training', label: 'Training', icon: '✚' },
   { to: '/charaktere', label: 'Charaktere', icon: '●' },
@@ -55,7 +58,10 @@ export default function App() {
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'} className="nav-link">
               <span className="nav-icon">{n.icon}</span>
-              <span className="nav-label">{n.label}</span>
+              <span className="nav-label">
+                <span className={n.short ? "label-long" : undefined}>{n.label}</span>
+                {n.short && <span className="label-short">{n.short}</span>}
+              </span>
             </NavLink>
           ))}
           <SaveIndicator />
@@ -65,6 +71,7 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/sets" element={<SetsPage />} />
             <Route path="/sets/:setId" element={<SetDetail />} />
+            <Route path="/auto" element={<Suspense fallback={<p className="muted">Lädt …</p>}><AutoAnalysisPage /></Suspense>} />
             <Route path="/analyse" element={<AnalysisPage />} />
             <Route path="/training" element={<TrainingPage />} />
             <Route path="/charaktere" element={<CharactersPage />} />
