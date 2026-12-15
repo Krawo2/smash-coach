@@ -48,7 +48,11 @@ export async function terminateOcr() {
  * schwarz auf weißem Grund. Die Ultimate-Ziffern sind hell mit dunkler Kontur und
  * färben sich mit steigendem Schaden von Weiß über Gelb nach Rot.
  */
-export function preprocess(src: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, out: HTMLCanvasElement) {
+/**
+ * Gibt den Anteil der Ziffern-Pixel (0–1) zurück. Fast leere oder fast volle Ausschnitte
+ * enthalten keine Prozentanzeige (Menüs, Übergänge) und müssen nicht gelesen werden.
+ */
+export function preprocess(src: CanvasImageSource, sx: number, sy: number, sw: number, sh: number, out: HTMLCanvasElement): number {
   const targetH = 72;
   const scale = targetH / Math.max(1, sh);
   out.width = Math.max(8, Math.round(sw * scale));
@@ -58,11 +62,13 @@ export function preprocess(src: CanvasImageSource, sx: number, sy: number, sw: n
   ctx.drawImage(src, sx, sy, sw, sh, 0, 0, out.width, out.height);
   const img = ctx.getImageData(0, 0, out.width, out.height);
   const d = img.data;
+  let fgCount = 0;
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
     const max = Math.max(r, g, b);
     // hell genug (auch tiefes Rot bei hohen Prozent: Rotkanal hoch)
     const fg = max >= 150 && (r >= 140 || g >= 150);
+    if (fg) fgCount++;
     const v = fg ? 0 : 255;
     d[i] = d[i + 1] = d[i + 2] = v;
     d[i + 3] = 255;
@@ -79,7 +85,12 @@ export function preprocess(src: CanvasImageSource, sx: number, sy: number, sw: n
   out.width = padded.width;
   out.height = padded.height;
   ctx.drawImage(padded, 0, 0);
+  return fgCount / Math.max(1, d.length / 4);
 }
+
+/** Zwischen diesen Anteilen an Ziffern-Pixeln lohnt sich die Texterkennung */
+export const MIN_INK = 0.03;
+export const MAX_INK = 0.6;
 
 export interface OcrResult {
   value: number | null;

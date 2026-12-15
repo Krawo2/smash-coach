@@ -2,7 +2,7 @@
  * Video-Hilfen: HUD-Bereiche, Frame-Sampling per Seek, Standbilder für die KI.
  */
 import type { Sample } from './timeline';
-import { preprocess, recognizePercent } from './ocr';
+import { MAX_INK, MIN_INK, preprocess, recognizePercent } from './ocr';
 
 /** Rechteck relativ zur Videogröße (0–1) */
 export interface Region {
@@ -88,8 +88,9 @@ export async function readFrame(
   };
   for (const side of ['p1', 'p2'] as const) {
     const { sx, sy, sw, sh } = regionPx(video, cal[side]);
-    preprocess(video, sx, sy, sw, sh, canvases[side]);
-    out[side] = await recognizePercent(canvases[side]);
+    const ink = preprocess(video, sx, sy, sw, sh, canvases[side]);
+    // Menüs, Übergänge, Schwarzbilder: keine Ziffern im Rahmen → gar nicht erst lesen
+    out[side] = ink < MIN_INK || ink > MAX_INK ? { value: null, text: '', confidence: 0 } : await recognizePercent(canvases[side]);
   }
   return out;
 }

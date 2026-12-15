@@ -191,3 +191,66 @@ describe('stabile Finding-IDs', () => {
     for (const id of a.filter((x) => !x.startsWith('passive'))) expect(b).toContain(id);
   });
 });
+
+import { gameTimeline, guessFormat, inferResult, segmentGames } from './segment';
+
+/** Set aus mehreren Games mit Menü-Pausen (keine lesbare Anzeige) dazwischen */
+function setSamples(games: { p1: [number, number][]; p2: [number, number][]; len: number }[], pause = 20): Sample[] {
+  const out: Sample[] = [];
+  let offset = 0;
+  for (const g of games) {
+    for (const s of samples(g.p1, g.p2, g.len)) out.push({ t: s.t + offset, p1: s.p1, p2: s.p2 });
+    offset += g.len + 0.5;
+    for (let t = 0; t < pause; t += 0.5) out.push({ t: offset + t, p1: null, p2: null });
+    offset += pause;
+  }
+  return out;
+}
+
+describe('Set-Zerlegung', () => {
+  // Game 1: ich verliere (meine 2 sichtbaren Tode, Gegner 1) – 3 Stocks
+  const g1 = { p1: [[0, 0], [10, 40], [20, 80], [30, 0], [40, 45], [50, 90], [60, 0], [70, 35], [80, 70]] as [number, number][], p2: [[0, 0], [15, 60], [25, 120], [40, 0], [70, 40]] as [number, number][], len: 90 };
+  // Game 2: ich gewinne (Gegner 2 sichtbare Tode)
+  const g2 = { p1: [[0, 0], [30, 60]] as [number, number][], p2: [[0, 0], [8, 55], [15, 110], [20, 0], [30, 65], [40, 130], [45, 0], [60, 50]] as [number, number][], len: 70 };
+  const all = setSamples([g1, g2]);
+
+  it('findet zwei Games mit den richtigen Grenzen', () => {
+    const segs = segmentGames(all);
+    expect(segs).toHaveLength(2);
+    expect(segs[0].start).toBe(0);
+    expect(segs[0].end).toBe(90);
+    expect(segs[1].start).toBeCloseTo(110.5, 1);
+  });
+
+  it('kurze Lesefehler teilen ein Game nicht, kurze Schnipsel zählen nicht', () => {
+    const noisy = all.map((s) => (s.t > 40 && s.t < 44 ? { ...s, p1: null } : s));
+    noisy.push({ t: 100, p1: 5, p2: 7 }); // einzelne Fehlerkennung im Menü
+    expect(segmentGames(noisy)).toHaveLength(2);
+  });
+
+  it('schätzt Ergebnis und ergänzt den letzten Stock', () => {
+    const [s1, s2] = segmentGames(all);
+    const a = gameTimeline(s1, 'p1', 3);
+    expect(a.result.won).toBe(false);
+    expect(a.result.finalStockAdded).toBe(true);
+    expect(a.timeline.p1.deaths).toHaveLength(3);
+    expect(a.timeline.p1.deaths[2].pctBefore).toBe(70);
+    const b = gameTimeline(s2, 'p1', 3);
+    expect(b.result.won).toBe(true);
+    expect(b.timeline.p2.deaths).toHaveLength(3);
+    // aus Sicht von P2 genau umgekehrt
+    expect(gameTimeline(s2, 'p2', 3).result.won).toBe(false);
+  });
+
+  it('meldet unklar, wenn die Stock-Zahl nicht passt', () => {
+    const [s1] = segmentGames(all);
+    expect(inferResult(gameTimeline(s1, 'p1', 4).timeline, 'p1', 4).won).toBeNull();
+  });
+
+  it('Format-Schätzung', () => {
+    const r = (won: boolean) => ({ won, myDeaths: 0, oppDeaths: 0, finalStockAdded: false, confidence: 'hoch' as const });
+    expect(guessFormat([r(true), r(false), r(true)])).toBe('BO3');
+    expect(guessFormat([r(true), r(true), r(false), r(true)])).toBe('BO5');
+    expect(guessFormat([r(true)])).toBe('Freundschaft');
+  });
+});

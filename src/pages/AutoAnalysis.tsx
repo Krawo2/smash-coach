@@ -8,8 +8,9 @@ import { getMistake, MISTAKES } from '../data/mistakes';
 import { CharacterSelect } from '../components/CharacterSelect';
 import { useDialog } from '../components/Dialogs';
 import { newGame } from './Sets';
-import { buildTimeline, pctAt, type Sample, type Timeline } from '../lib/auto/timeline';
-import { detectFindings, summarize, type Finding } from '../lib/auto/detect';
+import { pctAt, type Sample, type Timeline } from '../lib/auto/timeline';
+import { detectFindings, summarize, type Finding, type GameSummary } from '../lib/auto/detect';
+import { gameTimeline, guessFormat, segmentGames, setScore as autoSetScore, type GameResult } from '../lib/auto/segment';
 import {
   captureJpeg,
   DEFAULT_CALIBRATION,
@@ -50,6 +51,8 @@ import { IS_TAURI } from '../platform/env';
 
 type Status = 'open' | 'accepted' | 'rejected';
 interface FindingState extends Finding {
+  /** Index des Games im Video (0-basiert) */
+  game: number;
   status: Status;
   ai?: ClaudeResult;
   aiError?: string;
@@ -60,7 +63,32 @@ const FRAMES_PER_MOMENT = 4;
 
 type Source = 'file' | 'tab' | 'camera';
 
+/** Einstellungen, die pro Game vom Set-Standard abweichen können (Counterpicks, Seitenwechsel) */
+interface GameOverride {
+  side?: 'p1' | 'p2';
+  myCharId?: string | null;
+  oppCharId?: string | null;
+  stage?: string;
+  won?: boolean | null;
+}
+
+interface AnalyzedGame {
+  index: number;
+  start: number;
+  end: number;
+  side: 'p1' | 'p2';
+  myCharId: string | null;
+  oppCharId: string | null;
+  stage: string;
+  timeline: Timeline;
+  result: GameResult;
+  won: boolean | null;
+  summary: GameSummary;
+}
+
 interface LiveRun {
+  /** Ob zuletzt eine Prozentanzeige lesbar war (also gerade ein Game läuft) */
+  hudVisible: boolean;
   clock: ClockState;
   last: number;
   prevThumb: Uint8Array | null;
@@ -102,7 +130,8 @@ export function AutoAnalysisPage() {
   const [hidden, setHidden] = useState(false);
   const liveRef = useRef<LiveRun | null>(null);
   const frameStore = useRef(new FrameStore());
-  const [resultTouched, setResultTouched] = useState(false);
+  const [overrides, setOverrides] = useState<Record<number, GameOverride>>({});
+  const [activeGame, setActiveGame] = useState(0);
 
   const [mySide, setMySide] = useState<'p1' | 'p2'>('p1');
   const [myCharId, setMyCharId] = useState<string | null>(state.profile.mainId);
@@ -123,7 +152,6 @@ export function AutoAnalysisPage() {
   const abortRef = useRef<AbortController | null>(null);
   const [samples, setSamples] = useState<Sample[] | null>(null);
   const [findings, setFindings] = useState<FindingState[]>([]);
-  const [result, setResult] = useState<boolean | null>(null);
   const [apiKey, setApiKey] = useState(loadApiKey);
   const [spent, setSpent] = useState(0);
 
@@ -151,40 +179,67 @@ export function AutoAnalysisPage() {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
   }, [videoUrl]);
 
-  const timeline: Timeline | null = useMemo(() => (samples ? buildTimeline(samples) : null), [samples]);
-  const summary = useMemo(() => (timeline ? summarize(timeline, mySide) : null), [timeline, mySide]);
-
-  const runDetection = (tl: Timeline) => {
-    const fs = detectFindings(tl, {
-      mySide,
-      myWeight: getCharacter(myCharId ?? '')?.weight ?? null,
-      oppWeight: getCharacter(oppCharId ?? '')?.weight ?? null,
+  // Video in Games zerlegen; passt nichts (z. B. sehr kurzer Clip), gilt alles als ein Game
+  const games: AnalyzedGame[] = useMemo(() => {
+    if (!samples || samples.length < 4) return [];
+    let segs = segmentGames(samples);
+    if (!segs.length) {
+      if (samples.length < 10) return [];
+      segs = [{ start: samples[0].t, end: samples[samples.length - 1].t, samples }];
+    }
+    return segs.map((seg, index) => {
+      const o = overrides[index] ?? {};
+      const side = o.side ?? mySide;
+      const { timeline, result } = gameTimeline(seg, side, stocks);
+      return {
+        index,
+        start: seg.start,
+        end: seg.end,
+        side,
+        myCharId: o.myCharId !== undefined ? o.myCharId : myCharId,
+        oppCharId: o.oppCharId !== undefined ? o.oppCharId : oppCharId,
+        stage: o.stage ?? stage,
+        timeline,
+        result,
+        won: o.won !== undefined ? o.won : result.won,
+        summary: summarize(timeline, side),
+      };
     });
-    // bisherige Entscheidungen (übernommen/verworfen, KI-Ergebnis, geänderter Fehler) behalten
+  }, [samples, overrides, mySide, myCharId, oppCharId, stage, stocks]);
+
+  const game = games[Math.min(activeGame, games.length - 1)] ?? null;
+  const score = autoSetScore(games.map((g) => ({ ...g.result, won: g.won })));
+
+  // Momente je Game erkennen; bisherige Entscheidungen (übernommen/verworfen, KI, geänderter Fehler) behalten
+  useEffect(() => {
+    const fs = games.flatMap((g) =>
+      detectFindings(g.timeline, {
+        mySide: g.side,
+        myWeight: getCharacter(g.myCharId)?.weight ?? null,
+        oppWeight: getCharacter(g.oppCharId)?.weight ?? null,
+      }).map((f) => ({ ...f, id: `g${g.index + 1}:${f.id}`, game: g.index })),
+    );
     setFindings((prev) => {
       const old = new Map(prev.map((f) => [f.id, f]));
       return fs.map((f) => {
         const o = old.get(f.id);
-        return o ? { ...f, status: o.status, mistakeId: o.mistakeId, ai: o.ai, aiError: o.aiError, aiBusy: o.aiBusy } : { ...f, status: 'open' };
+        return o
+          ? { ...f, status: o.status, mistakeId: o.mistakeId, ai: o.ai, aiError: o.aiError, aiBusy: o.aiBusy }
+          : { ...f, status: 'open' as Status };
       });
     });
-    const s = summarize(tl, mySide);
-    // Ergebnis-Vermutung: wer weniger Stocks verloren hat
-    if (!resultTouched) setResult(s.oppDeaths >= stocks || s.myDeaths < s.oppDeaths ? true : s.myDeaths >= stocks || s.myDeaths > s.oppDeaths ? false : null);
-  };
+  }, [games]);
 
-  // Neu bewerten, wenn Seite/Charaktere nach der Analyse geändert werden
-  useEffect(() => {
-    if (timeline) runDetection(timeline);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeline, mySide, myCharId, oppCharId]);
+  const setOverride = (index: number, patch: GameOverride) =>
+    setOverrides((o) => ({ ...o, [index]: { ...o[index], ...patch } }));
 
   const resetResults = () => {
     setSamples(null);
     setFindings([]);
     setTest(null);
     setLive(null);
-    setResultTouched(false);
+    setOverrides({});
+    setActiveGame(0);
     frameStore.current.clear();
   };
 
@@ -243,6 +298,7 @@ export function AutoAnalysisPage() {
       stopTicker: () => undefined,
       canvases: { p1: document.createElement('canvas'), p2: document.createElement('canvas') },
       thumbCanvas: document.createElement('canvas'),
+      hudVisible: false,
     };
     const calNow = cal;
     const playSpeed = isTab ? speed : 1;
@@ -258,7 +314,9 @@ export function AutoAnalysisPage() {
         const thumb = thumbnail(v, run.thumbCanvas);
         const isStatic = changedPixels(run.prevThumb, thumb) <= STATIC_MAX_CHANGED;
         run.prevThumb = thumb;
-        run.clock = tickClock(run.clock, dt, playSpeed, isStatic, pauseOn);
+        // Pausen nur im Game erkennen: Menüs zwischen den Games sind oft fast standbildartig,
+        // und eine angehaltene Uhr würde dort die Lücke zwischen zwei Games verschlucken.
+        run.clock = tickClock(run.clock, dt, playSpeed, isStatic, pauseOn && run.hudVisible);
         run.ticks++;
         let p1: number | null = null;
         let p2: number | null = null;
@@ -267,6 +325,7 @@ export function AutoAnalysisPage() {
           const r = await readFrame(v, calNow, run.canvases);
           p1 = r.p1.value;
           p2 = r.p2.value;
+          run.hudVisible = p1 !== null || p2 !== null;
           run.samples.push({ t, p1, p2 });
           if (run.ticks % storeEvery === 0) {
             frameStore.current.add(t, videoToJpeg(v));
@@ -366,10 +425,12 @@ export function AutoAnalysisPage() {
   const setFinding = (id: string, patch: Partial<FindingState>) =>
     setFindings((fs) => fs.map((f) => (f.id === id ? { ...f, ...patch } : f)));
 
-  const percentLog = (f: Finding): string[] => {
-    if (!timeline) return [];
-    const me = timeline[mySide];
-    const opp = timeline[mySide === 'p1' ? 'p2' : 'p1'];
+  const percentLog = (f: FindingState): string[] => {
+    const g = games[f.game];
+    if (!g) return [];
+    const timeline = g.timeline;
+    const me = timeline[g.side];
+    const opp = timeline[g.side === 'p1' ? 'p2' : 'p1'];
     const out: string[] = [];
     for (let t = Math.max(timeline.start, f.t - 4); t <= f.tEnd + 2; t += 2) {
       out.push(`${formatTime(t)} Ich ${pctAt(me, t) ?? '?'}% / Gegner ${pctAt(opp, t) ?? '?'}%`);
@@ -393,11 +454,12 @@ export function AutoAnalysisPage() {
         frames = got.data;
         if (!frames.length) throw new Error('Für diesen Moment wurden keine Bilder gespeichert.');
       }
+      const g = games[f.game];
       const res = await reviewMoment(apiKey, {
-        myChar: myCharId ? charName(myCharId) : 'unbekannt',
-        oppChar: oppCharId ? charName(oppCharId) : 'unbekannt',
-        stage,
-        mySide: mySide === 'p1' ? 'P1' : 'P2',
+        myChar: g?.myCharId ? charName(g.myCharId) : 'unbekannt',
+        oppChar: g?.oppCharId ? charName(g.oppCharId) : 'unbekannt',
+        stage: g?.stage ?? stage,
+        mySide: (g?.side ?? mySide) === 'p1' ? 'P1' : 'P2',
         heuristicTitle: f.title,
         heuristicDetail: f.detail,
         suggestedMistakeId: f.mistakeId,
@@ -430,38 +492,41 @@ export function AutoAnalysisPage() {
   const accepted = findings.filter((f) => f.status === 'accepted');
 
   const saveAsSet = () => {
-    const tl = timeline;
-    const game = newGame(myCharId, oppCharId);
-    game.stage = stage;
-    game.won = result;
-    if (tl && summary) {
-      game.myStocksLeft = Math.max(0, stocks - summary.myDeaths);
-      game.oppStocksLeft = Math.max(0, stocks - summary.oppDeaths);
-    }
-    game.notes =
+    const how =
       source === 'file'
         ? `Automatisch analysiert aus „${fileName}“.`
         : source === 'tab'
           ? 'Automatisch analysiert (geteilter Tab).'
           : 'Automatisch analysiert (Capture-Karte, live).';
-    if (source === 'tab') game.vodUrl = ytUrl.trim();
-    game.events = accepted.map<GameEvent>((f) => ({
-      id: uid(),
-      mistakeId: f.mistakeId,
-      timestamp: Math.round(f.t),
-      severity: f.severity,
-      costStock: f.costStock,
-      note: [f.title, f.ai?.verdict?.explanation].filter(Boolean).join(' – '),
-    }));
+    const vod = source === 'tab' ? ytUrl.trim() : '';
+    const savedGames = games.map((g) => {
+      const out = newGame(g.myCharId, g.oppCharId);
+      out.stage = g.stage;
+      out.won = g.won;
+      out.myStocksLeft = g.won === true ? Math.max(1, stocks - g.summary.myDeaths) : Math.max(0, stocks - g.summary.myDeaths);
+      out.oppStocksLeft = g.won === false ? Math.max(1, stocks - g.summary.oppDeaths) : Math.max(0, stocks - g.summary.oppDeaths);
+      out.notes = `${how} Video ${formatTime(g.start)}–${formatTime(g.end)}.`;
+      out.events = accepted
+        .filter((f) => f.game === g.index)
+        .map<GameEvent>((f) => ({
+          id: uid(),
+          mistakeId: f.mistakeId,
+          timestamp: Math.round(f.t),
+          severity: f.severity,
+          costStock: f.costStock,
+          note: [f.title, f.ai?.verdict?.explanation].filter(Boolean).join(' – '),
+        }));
+      return out;
+    });
     const set: GameSet = {
       id: uid(),
       date: today(),
       opponentName: opponentName.trim() || 'Unbekannt',
       event: 'Auto-Analyse',
-      format: 'Freundschaft',
-      vodUrl: '',
+      format: guessFormat(games.map((g) => ({ ...g.result, won: g.won }))),
+      vodUrl: vod,
       notes: '',
-      games: [game],
+      games: savedGames,
     };
     update((st) => ({ ...st, sets: [set, ...st.sets] }));
     navigate(`/sets/${set.id}`);
@@ -497,11 +562,15 @@ export function AutoAnalysisPage() {
                   ? 'Klick auf „Fenster auswählen“ und wähle das Browserfenster mit dem Video.'
                   : 'Klick auf „Tab auswählen“ und wähle den Tab mit dem Video.'}
               </li>
-              <li>Spul zum Anfang des Games, stell die HUD-Rahmen ein, trag die Startzeit ein und starte gleichzeitig Video und Analyse.</li>
+              <li>Spul zum Anfang des Sets oder Games, stell die HUD-Rahmen ein, trag die Startzeit ein und starte gleichzeitig Video und Analyse.</li>
             </ol>
             <p className="muted small-text">
               Die Analyse läuft so schnell wie das Video. Lass die App sichtbar (z. B. Fenster nebeneinander), sonst bremst der
               Browser sie aus. Pausierst du das Video, merkt die App das am Standbild und hält die Uhr an.
+            </p>
+            <p className="muted small-text">
+              <b>Ganze Sets:</b> Einfach das komplette Set-Video laufen lassen. Die App erkennt die einzelnen Games an den
+              Menüs dazwischen. Tipp: Mit 2× Geschwindigkeit dauert ein BO3 nur etwa 10 Minuten.
             </p>
           </div>
         )}
@@ -739,77 +808,153 @@ export function AutoAnalysisPage() {
         </section>
       )}
 
-      {timeline && summary && (
+      {samples && samples.length > 0 && games.length === 0 && (
         <section className="card">
           <h2>Ergebnis</h2>
-          {samples && samples.length >= 10 && timeline.readability < 0.5 && (
-            <p className="callout card">
-              Nur {Math.round(timeline.readability * 100)}% der Bilder waren lesbar. Prüfe die HUD-Rahmen mit „Aktuelles Bild
-              testen“, sonst sind die Ergebnisse unzuverlässig.
-            </p>
-          )}
-          <div className="stats">
-            <Stat label="Stocks verloren" value={summary.myDeaths} />
-            <Stat label="Stocks genommen" value={summary.oppDeaths} />
-            <Stat label="Schaden ausgeteilt" value={`${summary.dealt}%`} />
-            <Stat label="Pro Opening" value={`${summary.avgPerOpening.toFixed(1)}%`} sub={`${summary.myOpenings} Openings`} />
-          </div>
-          <PercentChart timeline={timeline} mySide={mySide} onJump={jump} />
+          <p className="muted">
+            Noch kein Game erkannt. Ein Game zählt, sobald beide Prozentanzeigen mindestens 30 Sekunden lesbar sind. Wenn
+            das länger so bleibt, prüfe die HUD-Rahmen mit „Aktuelles Bild testen“.
+          </p>
         </section>
       )}
 
-      {timeline && (
+      {game && (
         <section className="card">
           <div className="page-head">
-            <h2>Erkannte Momente ({findings.length})</h2>
-            <div className="btn-row">
-              <button onClick={() => setFindings((fs) => fs.map((f) => ({ ...f, status: f.status === 'rejected' ? f.status : 'accepted' })))}>
-                Alle übernehmen
-              </button>
-              <button className="primary" onClick={askAll} disabled={!apiKey || findings.length === 0}>
-                Alle mit Claude prüfen
-              </button>
-            </div>
+            <h2>Ergebnis</h2>
+            {games.length > 1 && (
+              <div className="set-score">
+                Set {score.wins} – {score.losses}
+              </div>
+            )}
           </div>
-          {findings.length === 0 && <p className="muted">Keine auffälligen Momente gefunden.</p>}
-          <ul className="event-list">
-            {findings.map((f) => (
-              <FindingRow
-                key={f.id}
-                f={f}
-                canAsk={!!apiKey}
-                canJump={canJump}
-                onJump={() => jump(f.t)}
-                onStatus={(s) => setFinding(f.id, { status: s })}
-                onMistake={(m) => setFinding(f.id, { mistakeId: m })}
-                onAsk={() => askClaude(f)}
-              />
+          <div className="tabs">
+            {games.map((g) => (
+              <button
+                key={g.index}
+                className={`tab ${g.index === game.index ? 'active' : ''} ${g.won === true ? 'win' : g.won === false ? 'loss' : ''}`}
+                onClick={() => setActiveGame(g.index)}
+                title={`${formatTime(g.start)}–${formatTime(g.end)}`}
+              >
+                Game {g.index + 1}
+                {g.won !== null && <span className="tab-result">{g.won ? 'S' : 'N'}</span>}
+                <span className="tab-time">{formatTime(g.start)}</span>
+              </button>
             ))}
-          </ul>
-          {spent > 0 && <p className="muted small-text">KI-Kosten in dieser Sitzung: ca. {spent.toFixed(3)} US-$</p>}
-        </section>
-      )}
-
-      {timeline && (
-        <section className="card">
-          <h2>4. Speichern</h2>
-          <div className="form-grid">
+          </div>
+          {game.timeline.readability < 0.5 && (
+            <p className="callout card">
+              Nur {Math.round(game.timeline.readability * 100)}% der Bilder in diesem Game waren lesbar. Prüfe die HUD-Rahmen
+              mit „Aktuelles Bild testen“, sonst sind die Ergebnisse unzuverlässig.
+            </p>
+          )}
+          <div className="form-grid game-settings">
+            <label>
+              Ich bin in diesem Game
+              <div className="segmented">
+                {(['p1', 'p2'] as const).map((sd) => (
+                  <button key={sd} type="button" className={game.side === sd ? 'active' : ''} onClick={() => setOverride(game.index, { side: sd })}>
+                    {sd.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </label>
             <label>
               Ergebnis
               <div className="segmented">
                 {([['Sieg', true], ['Niederlage', false], ['Offen', null]] as const).map(([label, val]) => (
-                  <button key={label} type="button" className={result === val ? 'active' : ''} onClick={() => {
-                    setResult(val);
-                    setResultTouched(true);
-                  }}>
+                  <button key={label} type="button" className={game.won === val ? 'active' : ''} onClick={() => setOverride(game.index, { won: val })}>
                     {label}
                   </button>
                 ))}
               </div>
             </label>
+            <label>
+              Mein Charakter
+              <CharacterSelect value={game.myCharId} onChange={(v) => setOverride(game.index, { myCharId: v })} />
+            </label>
+            <label>
+              Gegner-Charakter
+              <CharacterSelect value={game.oppCharId} onChange={(v) => setOverride(game.index, { oppCharId: v })} />
+            </label>
+            <label>
+              Stage
+              <select value={game.stage} onChange={(e) => setOverride(game.index, { stage: e.target.value })}>
+                <option value="">–</option>
+                {STAGES.map((x) => (
+                  <option key={x}>{x}</option>
+                ))}
+              </select>
+            </label>
+            <div className="muted small-text result-hint">
+              {game.result.finalStockAdded
+                ? `Ergebnis geschätzt (${{ hoch: 'hohe', mittel: 'mittlere', niedrig: 'niedrige' }[game.result.confidence]} Sicherheit): Der letzte Stock ist im Video nicht als Reset zu sehen und wurde ergänzt.`
+                : game.result.won === null
+                  ? 'Ergebnis unklar: Die Stockverluste passen nicht zur eingestellten Stock-Zahl. Bitte selbst wählen.'
+                  : 'Ergebnis aus den Stockverlusten abgelesen.'}
+            </div>
           </div>
+          <div className="stats">
+            <Stat label="Stocks verloren" value={game.summary.myDeaths} />
+            <Stat label="Stocks genommen" value={game.summary.oppDeaths} />
+            <Stat label="Schaden ausgeteilt" value={`${game.summary.dealt}%`} />
+            <Stat label="Pro Opening" value={`${game.summary.avgPerOpening.toFixed(1)}%`} sub={`${game.summary.myOpenings} Openings`} />
+          </div>
+          <PercentChart timeline={game.timeline} mySide={game.side} onJump={jump} />
+        </section>
+      )}
+
+      {game && (
+        <section className="card">
+          <div className="page-head">
+            <h2>
+              Erkannte Momente{games.length > 1 ? ` in Game ${game.index + 1}` : ''} ({findings.filter((f) => f.game === game.index).length})
+            </h2>
+            <div className="btn-row">
+              <button onClick={() => setFindings((fs) => fs.map((f) => ({ ...f, status: f.status === 'rejected' ? f.status : 'accepted' })))}>
+                {games.length > 1 ? 'Alle im Set übernehmen' : 'Alle übernehmen'}
+              </button>
+              <button className="primary" onClick={askAll} disabled={!apiKey || findings.length === 0}>
+                {games.length > 1 ? 'Alle im Set mit Claude prüfen' : 'Alle mit Claude prüfen'}
+              </button>
+            </div>
+          </div>
+          {findings.filter((f) => f.game === game.index).length === 0 && <p className="muted">Keine auffälligen Momente in diesem Game.</p>}
+          <ul className="event-list">
+            {findings
+              .filter((f) => f.game === game.index)
+              .map((f) => (
+                <FindingRow
+                  key={f.id}
+                  f={f}
+                  canAsk={!!apiKey}
+                  canJump={canJump}
+                  onJump={() => jump(f.t)}
+                  onStatus={(st) => setFinding(f.id, { status: st })}
+                  onMistake={(m) => setFinding(f.id, { mistakeId: m })}
+                  onAsk={() => askClaude(f)}
+                />
+              ))}
+          </ul>
+          {spent > 0 && <p className="muted small-text">KI-Kosten in dieser Sitzung: ca. {spent.toFixed(3)} US-$</p>}
+        </section>
+      )}
+
+      {game && (
+        <section className="card">
+          <h2>4. Speichern</h2>
+          <ul className="save-summary">
+            {games.map((g) => (
+              <li key={g.index}>
+                <b>Game {g.index + 1}</b> ({formatTime(g.start)}–{formatTime(g.end)}):{' '}
+                {g.won === true ? 'Sieg' : g.won === false ? 'Niederlage' : 'offen'} ·{' '}
+                {findings.filter((f) => f.game === g.index && f.status === 'accepted').length} übernommene Fehler
+              </li>
+            ))}
+          </ul>
           <p className="muted">
-            {accepted.length} übernommene Fehler werden als Game gespeichert und fließen in Analyse und Trainingsplan ein.
+            {games.length > 1 ? `Das Set (${score.wins} – ${score.losses}) wird` : 'Das Game wird'} mit {accepted.length} übernommenen
+            Fehlern gespeichert und fließt in Analyse und Trainingsplan ein.
           </p>
           <button className="primary" onClick={saveAsSet}>Als Set speichern</button>
         </section>
